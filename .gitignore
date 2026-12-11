@@ -1,0 +1,17 @@
+node_modules/
+dist/
+build/
+.next/
+.env
+.env.local
+.env.*.local
+*.tsbuildinfo
+*.apk
+*.aab
+*.jks
+*.keystore
+.gradle/
+.kotlin/
+local.properties
+*.log
+backups/

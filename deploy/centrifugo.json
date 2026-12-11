@@ -1,0 +1,12 @@
+{
+  "allowed_origins": ["*"],
+  "namespaces": [
+    {
+      "name": "company",
+      "presence": true,
+      "history_size": 50,
+      "history_ttl": "300s",
+      "allow_subscribe_for_client": true
+    }
+  ]
+}

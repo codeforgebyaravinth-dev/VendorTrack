@@ -1,0 +1,26 @@
+@import "tailwindcss";
+
+body {
+  background-color: #eef2f6;
+  color: #0f172a;
+}
+
+.vt-card {
+  background-color: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 0;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+.vt-card-hover {
+  background-color: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 0;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+  transition: box-shadow 150ms ease, border-color 150ms ease;
+}
+
+.vt-card-hover:hover {
+  border-color: #64748b;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+}
