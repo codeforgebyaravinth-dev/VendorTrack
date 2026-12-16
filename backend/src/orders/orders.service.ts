@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { PurchasesService } from '../purchases/purchases.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import {
+  AddOrderItemsDto,
   CreateOrderDto,
   OrderFilterQuery,
   ReceiveOrderDto,
@@ -50,24 +51,26 @@ export class OrdersService {
   ) {}
 
   findAll(filters: OrderFilterQuery) {
+    const rawSearch = filters.search?.trim() || '';
+    const cleanSearch = rawSearch.replace(/^#+/, '').trim();
     const where: Prisma.OrderWhereInput = {
       deletedAt: null,
       ...(filters.status ? { status: filters.status } : {}),
       ...(filters.vendorId ? { vendorId: filters.vendorId } : {}),
       ...(filters.entryMode ? { entryMode: filters.entryMode } : {}),
-      ...(filters.search?.trim()
+      ...(cleanSearch
         ? {
             OR: [
               {
                 orderNumber: {
-                  contains: filters.search.trim(),
+                  contains: cleanSearch,
                   mode: 'insensitive',
                 },
               },
-              { notes: { contains: filters.search.trim(), mode: 'insensitive' } },
+              { notes: { contains: rawSearch, mode: 'insensitive' } },
               {
                 vendor: {
-                  name: { contains: filters.search.trim(), mode: 'insensitive' },
+                  name: { contains: cleanSearch, mode: 'insensitive' },
                 },
               },
               {
@@ -75,7 +78,7 @@ export class OrdersService {
                   some: {
                     product: {
                       name: {
-                        contains: filters.search.trim(),
+                        contains: cleanSearch,
                         mode: 'insensitive',
                       },
                     },
@@ -124,6 +127,7 @@ export class OrdersService {
     }
 
     const orderDate = dto.orderDate ? new Date(dto.orderDate) : new Date();
+    const expectedDate = dto.expectedDate ? new Date(dto.expectedDate) : null;
     const orderNumber = this.generateOrderNumber(orderDate);
 
     const created = await this.prisma.order.create({
@@ -132,6 +136,7 @@ export class OrdersService {
         entryMode: mode,
         vendorId: dto.vendorId,
         orderDate,
+        expectedDate,
         status: OrderStatus.ORDERED,
         notes: dto.notes?.trim() || null,
         clientMutationId: dto.clientMutationId || null,
@@ -306,6 +311,9 @@ export class OrdersService {
         ...(dto.orderDate !== undefined
           ? { orderDate: new Date(dto.orderDate) }
           : {}),
+        ...(dto.expectedDate !== undefined
+          ? { expectedDate: dto.expectedDate ? new Date(dto.expectedDate) : null }
+          : {}),
         ...(dto.notes !== undefined
           ? { notes: dto.notes?.trim() || null }
           : {}),
@@ -313,6 +321,37 @@ export class OrdersService {
       include: ORDER_INCLUDE,
     });
     await this.realtime.publishCompanyEvent('order.updated', { orderId: id });
+    return updated;
+  }
+
+  async addItems(orderId: string, dto: AddOrderItemsDto) {
+    const order = await this.findOne(orderId);
+    if (order.status === OrderStatus.CANCELLED || order.status === OrderStatus.RECEIVED) {
+      throw new BadRequestException('Cannot add items to a completed or cancelled order');
+    }
+    if (!dto.items || dto.items.length === 0) {
+      throw new BadRequestException('At least one item is required');
+    }
+
+    const updated = await this.prisma.order.update({
+      where: { id: orderId },
+      data: {
+        entryMode: EntryMode.ITEM_WISE,
+        items: {
+          create: dto.items.map((item) => ({
+            productId: item.productId,
+            orderedQty: item.orderedQty,
+            receivedQty: 0,
+            unit: item.unit?.trim() || 'pcs',
+            expectedPrice: item.expectedPrice ?? null,
+            notes: item.notes?.trim() || null,
+          })),
+        },
+      },
+      include: ORDER_INCLUDE,
+    });
+
+    await this.realtime.publishCompanyEvent('order.updated', { orderId });
     return updated;
   }
 

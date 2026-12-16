@@ -57,6 +57,11 @@ export class CreateOrderDto {
 
   @ApiPropertyOptional()
   @IsOptional()
+  @IsDateString()
+  expectedDate?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsString()
   notes?: string;
 
@@ -144,8 +149,21 @@ export class UpdateOrderDto {
 
   @ApiPropertyOptional()
   @IsOptional()
+  @IsDateString()
+  expectedDate?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsString()
   notes?: string;
+}
+
+export class AddOrderItemsDto {
+  @ApiProperty({ type: [CreateOrderItemDto] })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CreateOrderItemDto)
+  items: CreateOrderItemDto[];
 }
 
 export interface OrderFilterQuery {

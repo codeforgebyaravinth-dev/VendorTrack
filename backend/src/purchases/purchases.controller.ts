@@ -10,12 +10,16 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { EntryMode, User } from '@prisma/client';
+import { EntryMode, PurchaseRecordType, User } from '@prisma/client';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
-import { CreatePurchaseDto, UpdatePurchaseDto } from './dto/purchase.dto';
+import {
+  CreatePurchaseBillDto,
+  CreatePurchaseDto,
+  UpdatePurchaseDto,
+} from './dto/purchase.dto';
 import { PurchasesService } from './purchases.service';
 
 @ApiTags('Purchases')
@@ -31,6 +35,9 @@ export class PurchasesController {
   @ApiQuery({ name: 'vendorId', required: false })
   @ApiQuery({ name: 'productId', required: false })
   @ApiQuery({ name: 'entryMode', required: false, enum: EntryMode })
+  @ApiQuery({ name: 'recordType', required: false, enum: PurchaseRecordType })
+  @ApiQuery({ name: 'createdById', required: false })
+  @ApiQuery({ name: 'needsDetails', required: false })
   @ApiQuery({ name: 'fromDate', required: false })
   @ApiQuery({ name: 'toDate', required: false })
   findAll(
@@ -38,6 +45,9 @@ export class PurchasesController {
     @Query('vendorId') vendorId?: string,
     @Query('productId') productId?: string,
     @Query('entryMode') entryMode?: EntryMode,
+    @Query('recordType') recordType?: PurchaseRecordType,
+    @Query('createdById') createdById?: string,
+    @Query('needsDetails') needsDetails?: string,
     @Query('fromDate') fromDate?: string,
     @Query('toDate') toDate?: string,
   ) {
@@ -46,6 +56,9 @@ export class PurchasesController {
       vendorId,
       productId,
       entryMode,
+      recordType,
+      createdById,
+      needsDetails: needsDetails === 'true',
       fromDate,
       toDate,
     });
@@ -61,6 +74,15 @@ export class PurchasesController {
   @RequirePermissions('canCreatePurchase')
   create(@Body() dto: CreatePurchaseDto, @CurrentUser() user: User) {
     return this.purchasesService.create(dto, user.id);
+  }
+
+  @Post('bulk-bill')
+  @RequirePermissions('canCreatePurchase')
+  createBulkBill(
+    @Body() dto: CreatePurchaseBillDto,
+    @CurrentUser() user: User,
+  ) {
+    return this.purchasesService.createBulkBill(dto, user.id);
   }
 
   @Patch(':id')

@@ -1,12 +1,16 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { EntryMode } from '@prisma/client';
+import { EntryMode, PurchaseRecordType } from '@prisma/client';
+import { Type } from 'class-transformer';
 import {
+  ArrayMinSize,
+  IsArray,
   IsDateString,
   IsEnum,
   IsNumber,
   IsOptional,
   IsString,
   Min,
+  ValidateNested,
 } from 'class-validator';
 
 export class CreatePurchaseDto {
@@ -14,6 +18,24 @@ export class CreatePurchaseDto {
   @IsOptional()
   @IsEnum(EntryMode)
   entryMode?: EntryMode;
+
+  @ApiPropertyOptional({
+    enum: PurchaseRecordType,
+    default: PurchaseRecordType.PURCHASE,
+  })
+  @IsOptional()
+  @IsEnum(PurchaseRecordType)
+  recordType?: PurchaseRecordType;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  billNumber?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  batchId?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -58,10 +80,83 @@ export class CreatePurchaseDto {
   @IsString()
   notes?: string;
 
-  @ApiPropertyOptional({ description: 'Client-generated UUID for offline sync idempotency' })
+  @ApiPropertyOptional({
+    description: 'Client-generated UUID for offline sync idempotency',
+  })
   @IsOptional()
   @IsString()
   clientMutationId?: string;
+}
+
+export class CreatePurchaseBillItemDto {
+  @ApiProperty()
+  @IsString()
+  productId: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  quantity?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  unit?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  unitPrice?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  totalPrice?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  notes?: string;
+}
+
+export class CreatePurchaseBillDto {
+  @ApiPropertyOptional({
+    enum: PurchaseRecordType,
+    default: PurchaseRecordType.PURCHASE,
+  })
+  @IsOptional()
+  @IsEnum(PurchaseRecordType)
+  recordType?: PurchaseRecordType;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  vendorId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  billNumber?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  purchaseDate?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  notes?: string;
+
+  @ApiProperty({ type: [CreatePurchaseBillItemDto] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => CreatePurchaseBillItemDto)
+  items: CreatePurchaseBillItemDto[];
 }
 
 export class UpdatePurchaseDto {
@@ -69,6 +164,16 @@ export class UpdatePurchaseDto {
   @IsOptional()
   @IsEnum(EntryMode)
   entryMode?: EntryMode;
+
+  @ApiPropertyOptional({ enum: PurchaseRecordType })
+  @IsOptional()
+  @IsEnum(PurchaseRecordType)
+  recordType?: PurchaseRecordType;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  billNumber?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -119,6 +224,9 @@ export interface PurchaseFilterQuery {
   vendorId?: string;
   productId?: string;
   entryMode?: EntryMode;
+  recordType?: PurchaseRecordType;
+  createdById?: string;
+  needsDetails?: boolean;
   fromDate?: string;
   toDate?: string;
 }

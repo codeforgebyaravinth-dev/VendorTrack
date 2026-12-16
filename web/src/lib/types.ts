@@ -1,4 +1,5 @@
 export type EntryMode = 'ITEM_WISE' | 'IMAGE_NOTE';
+export type PurchaseRecordType = 'PURCHASE' | 'ENQUIRY';
 export type OrderStatus = 'ORDERED' | 'PARTIALLY_RECEIVED' | 'RECEIVED' | 'CANCELLED';
 
 export interface User {
@@ -42,6 +43,7 @@ export interface StaffDetail extends StaffMember {
   purchasesCreated: Array<{
     id: string;
     entryMode: EntryMode;
+    recordType?: PurchaseRecordType;
     purchaseDate: string;
     quantity?: string | number | null;
     unit?: string | null;
@@ -55,6 +57,7 @@ export interface StaffDetail extends StaffMember {
     id: string;
     orderNumber: string;
     orderDate: string;
+    expectedDate?: string | null;
     status: OrderStatus;
     entryMode: EntryMode;
     notes?: string | null;
@@ -88,6 +91,10 @@ export interface Vendor {
   gstNumber?: string | null;
   notes?: string | null;
   isActive: boolean;
+  _count?: {
+    purchases: number;
+    orders: number;
+  };
 }
 
 export interface Brand {
@@ -108,6 +115,9 @@ export interface Product {
   latestVendor?: { id: string; name: string } | null;
   notes?: string | null;
   isActive: boolean;
+  _count?: {
+    purchases: number;
+  };
 }
 
 export interface OverviewSearchResult {
@@ -127,6 +137,9 @@ export interface Attachment {
 export interface Purchase {
   id: string;
   entryMode: EntryMode;
+  recordType?: PurchaseRecordType;
+  billNumber?: string | null;
+  batchId?: string | null;
   vendorId?: string | null;
   vendor?: { id: string; name: string } | null;
   productId?: string | null;
@@ -163,6 +176,7 @@ export interface Order {
   vendorId: string;
   vendor: { id: string; name: string; phone?: string | null };
   orderDate: string;
+  expectedDate?: string | null;
   status: OrderStatus;
   notes?: string | null;
   items: OrderItem[];
@@ -173,6 +187,13 @@ export interface Order {
     notes?: string | null;
     markComplete: boolean;
     receivedBy?: { id: string; fullName: string };
+    attachments?: Attachment[];
+    items?: Array<{
+      id: string;
+      orderItemId: string;
+      quantityReceived: string | number;
+      unitPrice?: string | number | null;
+    }>;
   }>;
   createdBy?: { id: string; fullName: string };
 }

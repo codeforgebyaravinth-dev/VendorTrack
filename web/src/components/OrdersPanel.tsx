@@ -1,7 +1,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ChevronRight, Download, Paperclip, Plus } from 'lucide-react';
+import {
+  ChevronRight,
+  Clock,
+  Download,
+  Paperclip,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import { OrderDetailPage } from '@/components/OrderDetailPage';
 import { apiFetch, downloadProtectedFile } from '@/lib/api';
 import {
@@ -54,6 +61,8 @@ export function OrdersPanel({
   onPreviewAttachment: (att: Attachment) => void;
 }) {
   const [statusFilter, setStatusFilter] = useState<string>('');
+  const [vendorFilter, setVendorFilter] = useState<string>('');
+  const [modeFilter, setModeFilter] = useState<'' | 'PAPER_SLIPS' | 'OVERDUE'>('');
   const [search, setSearch] = useState('');
 
   const [showCreate, setShowCreate] = useState(false);
@@ -62,8 +71,9 @@ export function OrdersPanel({
   const [orderDate, setOrderDate] = useState(
     new Date().toISOString().slice(0, 10),
   );
+  const [expectedDate, setExpectedDate] = useState('');
   const [notes, setNotes] = useState('');
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [items, setItems] = useState<
     Array<{
       productId: string;
@@ -85,6 +95,7 @@ export function OrdersPanel({
     setVendorId(initialDraft.vendorId ?? '');
     setNotes(initialDraft.notes ?? '');
     setOrderDate(new Date().toISOString().slice(0, 10));
+    setExpectedDate('');
     setItems(
       initialDraft.items && initialDraft.items.length > 0
         ? initialDraft.items
@@ -97,6 +108,18 @@ export function OrdersPanel({
   const sortedVendors = [...vendors].sort((a, b) =>
     a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
   );
+
+  const todayYmd = new Date().toISOString().slice(0, 10);
+  const isOrderOverdue = (o: Order) =>
+    Boolean(o.expectedDate) &&
+    o.expectedDate!.slice(0, 10) < todayYmd &&
+    o.status !== 'RECEIVED' &&
+    o.status !== 'CANCELLED';
+
+  const paperSlipsCount = orders.filter(
+    (o) => o.entryMode === 'IMAGE_NOTE' && o.items.length === 0,
+  ).length;
+  const overdueCount = orders.filter(isOrderOverdue).length;
 
   const handleQuickCreateVendor = async () => {
     if (!quickVendorName.trim()) return;
@@ -121,6 +144,9 @@ export function OrdersPanel({
           entryMode,
           vendorId,
           orderDate: new Date(orderDate).toISOString(),
+          expectedDate: expectedDate
+            ? new Date(expectedDate).toISOString()
+            : undefined,
           notes: notes || undefined,
           items:
             entryMode === 'ITEM_WISE'
@@ -138,17 +164,20 @@ export function OrdersPanel({
         }),
       });
 
-      if (file) {
-        const fd = new FormData();
-        fd.append('file', file);
-        fd.append('orderId', created.id);
-        await apiFetch('/attachments/upload', { method: 'POST', body: fd });
+      if (files.length > 0) {
+        for (const f of files) {
+          const fd = new FormData();
+          fd.append('file', f);
+          fd.append('orderId', created.id);
+          await apiFetch('/attachments/upload', { method: 'POST', body: fd });
+        }
       }
 
       setShowCreate(false);
       setVendorId('');
+      setExpectedDate('');
       setNotes('');
-      setFile(null);
+      setFiles([]);
       setItems([
         { productId: '', orderedQty: '10', unit: 'pcs', expectedPrice: '' },
       ]);
@@ -167,6 +196,7 @@ export function OrdersPanel({
         orderId={selectedOrderId}
         user={user}
         vendors={vendors}
+        products={products}
         onBack={() => onSelectOrder(null)}
         onOpenVendor={onOpenVendor}
         onOpenProduct={onOpenProduct}
@@ -176,6 +206,7 @@ export function OrdersPanel({
           setVendorId(o.vendorId);
           setNotes(o.notes || '');
           setOrderDate(new Date().toISOString().slice(0, 10));
+          setExpectedDate('');
           setItems(
             o.items.length > 0
               ? o.items.map((i) => ({
@@ -205,10 +236,20 @@ export function OrdersPanel({
 
   const filtered = orders.filter((o) => {
     if (statusFilter && o.status !== statusFilter) return false;
+    if (vendorFilter && o.vendorId !== vendorFilter) return false;
+    if (
+      modeFilter === 'PAPER_SLIPS' &&
+      !(o.entryMode === 'IMAGE_NOTE' && o.items.length === 0)
+    ) {
+      return false;
+    }
+    if (modeFilter === 'OVERDUE' && !isOrderOverdue(o)) return false;
     if (search.trim()) {
       const q = search.trim().toLowerCase();
+      const qNoHash = q.replace(/^#+/, '');
       const hay = [
         o.orderNumber,
+        `#${o.orderNumber}`,
         o.vendor.name,
         o.notes,
         ...o.items.map((i) => i.product.name),
@@ -216,10 +257,21 @@ export function OrdersPanel({
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
-      if (!hay.includes(q)) return false;
+      if (q !== '#' && !hay.includes(q) && (!qNoHash || !hay.includes(qNoHash))) {
+        return false;
+      }
     }
     return true;
   });
+
+  const estimatedOrderTotal = items.reduce((sum, r) => {
+    const q = Number(r.orderedQty);
+    const p = Number(r.expectedPrice);
+    if (!Number.isNaN(q) && !Number.isNaN(p) && q > 0 && p > 0) {
+      return sum + q * p;
+    }
+    return sum;
+  }, 0);
 
   const statusBadge = (status: OrderStatus) => {
     const map: Record<OrderStatus, string> = {
@@ -245,7 +297,7 @@ export function OrdersPanel({
             Orders & Receiving ({filtered.length})
           </h2>
           <p className="text-xs text-slate-500">
-            Click any order card to inspect items, receive partial/full deliveries, or upload paper photos.
+            Track pending vendor orders, paper slips, expected delivery dates, and partial/full batches.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -286,111 +338,178 @@ export function OrdersPanel({
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="vt-card grid grid-cols-1 gap-3 p-4 sm:grid-cols-2">
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search order #, vendor, item, note..."
-          className="border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-700 focus:outline-none"
-        />
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-700 focus:outline-none"
-        >
-          <option value="">All Statuses</option>
-          <option value="ORDERED">Ordered</option>
-          <option value="PARTIALLY_RECEIVED">Partially Received</option>
-          <option value="RECEIVED">Received</option>
-          <option value="CANCELLED">Cancelled</option>
-        </select>
+      {/* Filters + Queue Chips */}
+      <div className="vt-card space-y-3 p-4">
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={() => {
+              setStatusFilter('');
+              setModeFilter('');
+            }}
+            className={`border px-3 py-1 text-xs font-bold uppercase ${
+              !statusFilter && !modeFilter
+                ? 'border-indigo-700 bg-indigo-700 text-white'
+                : 'border-slate-300 bg-white text-slate-700'
+            }`}
+          >
+            All ({orders.length})
+          </button>
+          <button
+            onClick={() =>
+              setModeFilter(modeFilter === 'OVERDUE' ? '' : 'OVERDUE')
+            }
+            className={`border px-3 py-1 text-xs font-bold uppercase ${
+              modeFilter === 'OVERDUE'
+                ? 'border-red-700 bg-red-700 text-white'
+                : 'border-red-300 bg-red-50 text-red-800'
+            }`}
+          >
+            Overdue ({overdueCount})
+          </button>
+          <button
+            onClick={() =>
+              setModeFilter(modeFilter === 'PAPER_SLIPS' ? '' : 'PAPER_SLIPS')
+            }
+            className={`border px-3 py-1 text-xs font-bold uppercase ${
+              modeFilter === 'PAPER_SLIPS'
+                ? 'border-amber-600 bg-amber-600 text-white'
+                : 'border-amber-300 bg-amber-50 text-amber-800'
+            }`}
+          >
+            Paper Slips ({paperSlipsCount})
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search order #, vendor, item, note..."
+            className="border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-700 focus:outline-none"
+          />
+          <select
+            value={vendorFilter}
+            onChange={(e) => setVendorFilter(e.target.value)}
+            className="border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-700 focus:outline-none"
+          >
+            <option value="">All Vendors (A-Z)</option>
+            {sortedVendors.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.name}
+              </option>
+            ))}
+          </select>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-700 focus:outline-none"
+          >
+            <option value="">All Statuses</option>
+            <option value="ORDERED">Ordered</option>
+            <option value="PARTIALLY_RECEIVED">Partially Received</option>
+            <option value="RECEIVED">Received</option>
+            <option value="CANCELLED">Cancelled</option>
+          </select>
+        </div>
       </div>
 
       {/* Clickable Order Cards */}
       <div className="space-y-3">
-        {filtered.map((order) => (
-          <div
-            key={order.id}
-            onClick={() => onSelectOrder(order.id)}
-            className="vt-card-hover cursor-pointer p-4"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-bold text-slate-900">
-                    {order.vendor.name}
-                  </span>
-                  <span className="text-xs text-slate-500">
-                    {order.orderNumber} · {order.orderDate.slice(0, 10)}
-                  </span>
-                  {statusBadge(order.status)}
+        {filtered.map((order) => {
+          const overdue = isOrderOverdue(order);
+          return (
+            <div
+              key={order.id}
+              onClick={() => onSelectOrder(order.id)}
+              className="vt-card-hover cursor-pointer p-4"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-slate-900">
+                      {order.vendor.name}
+                    </span>
+                    <span className="text-xs text-slate-500">
+                      {order.orderNumber} · Ordered {order.orderDate.slice(0, 10)}
+                    </span>
+                    {order.expectedDate && (
+                      <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                        <Clock className="h-3 w-3" /> Due {order.expectedDate.slice(0, 10)}
+                      </span>
+                    )}
+                    {statusBadge(order.status)}
+                    {overdue && (
+                      <span className="border border-red-300 bg-red-50 px-2 py-0.5 text-[10px] font-bold uppercase text-red-700">
+                        Overdue
+                      </span>
+                    )}
+                  </div>
+                  {order.notes && (
+                    <p className="mt-1 text-sm text-slate-600">{order.notes}</p>
+                  )}
                 </div>
-                {order.notes && (
-                  <p className="mt-1 text-sm text-slate-600">{order.notes}</p>
-                )}
+
+                <span className="inline-flex items-center gap-1 text-xs font-bold uppercase text-indigo-700">
+                  {order.status !== 'RECEIVED' && order.status !== 'CANCELLED'
+                    ? 'Open / Receive'
+                    : 'Open Details'}{' '}
+                  <ChevronRight className="h-4 w-4" />
+                </span>
               </div>
 
-              <span className="inline-flex items-center gap-1 text-xs font-bold uppercase text-indigo-700">
-                {order.status !== 'RECEIVED' && order.status !== 'CANCELLED'
-                  ? 'Open / Receive'
-                  : 'Open Details'}{' '}
-                <ChevronRight className="h-4 w-4" />
-              </span>
-            </div>
-
-            {order.items.length > 0 && (
-              <div className="mt-3 overflow-x-auto border border-slate-200 bg-slate-50 p-2">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-left font-bold uppercase text-slate-500">
-                      <th className="py-1.5 pr-3">Product</th>
-                      <th className="py-1.5 pr-3">Ordered</th>
-                      <th className="py-1.5 pr-3">Received</th>
-                      <th className="py-1.5">Expected Price</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {order.items.map((item) => (
-                      <tr key={item.id}>
-                        <td className="py-1.5 pr-3 font-medium text-slate-800">
-                          {item.product.name}
-                        </td>
-                        <td className="py-1.5 pr-3">
-                          {Number(item.orderedQty)} {item.unit}
-                        </td>
-                        <td className="py-1.5 pr-3 font-bold text-emerald-700">
-                          {Number(item.receivedQty)} {item.unit}
-                        </td>
-                        <td className="py-1.5">
-                          {item.expectedPrice ? `₹${item.expectedPrice}` : '-'}
-                        </td>
+              {order.items.length > 0 && (
+                <div className="mt-3 overflow-x-auto border border-slate-200 bg-slate-50 p-2">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-left font-bold uppercase text-slate-500">
+                        <th className="py-1.5 pr-3">Product</th>
+                        <th className="py-1.5 pr-3">Ordered</th>
+                        <th className="py-1.5 pr-3">Received</th>
+                        <th className="py-1.5">Est. Price</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+                    </thead>
+                    <tbody>
+                      {order.items.map((item) => (
+                        <tr key={item.id}>
+                          <td className="py-1.5 pr-3 font-medium text-slate-800">
+                            {item.product.name}
+                          </td>
+                          <td className="py-1.5 pr-3">
+                            {Number(item.orderedQty)} {item.unit}
+                          </td>
+                          <td className="py-1.5 pr-3 font-bold text-emerald-700">
+                            {Number(item.receivedQty)} {item.unit}
+                          </td>
+                          <td className="py-1.5">
+                            {item.expectedPrice ? `₹${item.expectedPrice}` : '-'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
 
-            {order.attachments.length > 0 && (
-              <div
-                className="mt-2 flex flex-wrap gap-1.5"
-                onClick={(e) => e.stopPropagation()}
-              >
-                {order.attachments.map((att) => (
-                  <button
-                    key={att.id}
-                    onClick={() => onPreviewAttachment(att)}
-                    className="inline-flex items-center gap-1 border border-slate-300 bg-slate-100 px-2.5 py-1 text-xs text-indigo-700 hover:bg-indigo-50"
-                  >
-                    <Paperclip className="h-3.5 w-3.5" /> {att.originalName}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        ))}
+              {order.attachments.length > 0 && (
+                <div
+                  className="mt-2 flex flex-wrap gap-1.5"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {order.attachments.map((att) => (
+                    <button
+                      key={att.id}
+                      onClick={() => onPreviewAttachment(att)}
+                      className="inline-flex items-center gap-1 border border-slate-300 bg-slate-100 px-2.5 py-1 text-xs text-indigo-700 hover:bg-indigo-50"
+                    >
+                      <Paperclip className="h-3.5 w-3.5" /> {att.originalName}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
         {filtered.length === 0 && (
           <div className="vt-card py-10 text-center text-sm text-slate-500">
             No orders found.
@@ -403,7 +522,7 @@ export function OrdersPanel({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
           <form
             onSubmit={handleCreateOrder}
-            className="vt-card max-h-[90vh] w-full max-w-xl space-y-4 overflow-y-auto p-6 shadow-2xl"
+            className="vt-card max-h-[92vh] w-full max-w-2xl space-y-4 overflow-y-auto p-6 shadow-2xl"
           >
             <h3 className="border-b border-slate-200 pb-3 text-base font-bold uppercase tracking-wide text-slate-900">
               Create Order
@@ -440,7 +559,7 @@ export function OrdersPanel({
               </p>
             )}
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <div className="mb-1 flex items-center justify-between">
                   <label className="text-xs font-semibold uppercase tracking-wide text-slate-700">
@@ -452,7 +571,7 @@ export function OrdersPanel({
                       onClick={() => setAddingQuickVendor(!addingQuickVendor)}
                       className="text-[11px] font-bold uppercase text-indigo-700 hover:underline"
                     >
-                      {addingQuickVendor ? 'Cancel' : '+ Quick Vendor'}
+                      {addingQuickVendor ? 'Cancel' : '+ Quick'}
                     </button>
                   )}
                 </div>
@@ -500,13 +619,24 @@ export function OrdersPanel({
                   className="w-full border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-700">
+                  Expected Delivery
+                </label>
+                <input
+                  type="date"
+                  value={expectedDate}
+                  onChange={(e) => setExpectedDate(e.target.value)}
+                  className="w-full border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
             </div>
 
             {entryMode === 'ITEM_WISE' && (
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold uppercase tracking-wide text-slate-700">
-                    Order Items (Auto-fills latest price)
+                    Order Items (Auto-fills latest rate)
                   </span>
                   <button
                     type="button"
@@ -521,13 +651,13 @@ export function OrdersPanel({
                         },
                       ])
                     }
-                    className="text-xs font-semibold uppercase text-indigo-700 hover:underline"
+                    className="text-xs font-bold uppercase text-indigo-700 hover:underline"
                   >
                     + Add Row
                   </button>
                 </div>
                 {items.map((row, idx) => (
-                  <div key={idx} className="grid grid-cols-12 gap-2">
+                  <div key={idx} className="grid grid-cols-12 items-center gap-2">
                     <select
                       required
                       value={row.productId}
@@ -552,7 +682,7 @@ export function OrdersPanel({
                       }}
                       className="col-span-5 border border-slate-300 bg-white px-2 py-1.5 text-xs"
                     >
-                      <option value="">Product</option>
+                      <option value="">Product *</option>
                       {products.map((p) => (
                         <option key={p.id} value={p.id}>
                           {p.name}
@@ -593,10 +723,26 @@ export function OrdersPanel({
                         next[idx].expectedPrice = e.target.value;
                         setItems(next);
                       }}
-                      className="col-span-3 border border-slate-300 px-2 py-1.5 text-xs"
+                      className="col-span-2 border border-slate-300 px-2 py-1.5 text-xs"
                     />
+                    {items.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setItems(items.filter((_, i) => i !== idx))
+                        }
+                        className="col-span-1 flex justify-center text-slate-400 hover:text-red-700"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
                   </div>
                 ))}
+                {estimatedOrderTotal > 0 && (
+                  <div className="text-right text-xs font-bold text-slate-800">
+                    Estimated Order Total: ₹{estimatedOrderTotal.toFixed(2)}
+                  </div>
+                )}
               </div>
             )}
 
@@ -615,14 +761,22 @@ export function OrdersPanel({
 
             <div>
               <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-700">
-                Upload Handwritten Order Paper Photo
+                Upload Handwritten Order Photos (Multiple Supported)
               </label>
               <input
                 type="file"
+                multiple
                 accept="image/*,.pdf"
-                onChange={(e) => setFile(e.target.files?.[0] || null)}
+                onChange={(e) =>
+                  setFiles(e.target.files ? Array.from(e.target.files) : [])
+                }
                 className="w-full border border-slate-300 p-1.5 text-sm text-slate-600"
               />
+              {files.length > 0 && (
+                <p className="mt-1 text-xs font-semibold text-emerald-700">
+                  {files.length} file(s) selected
+                </p>
+              )}
             </div>
 
             <div className="flex justify-end gap-2 border-t border-slate-200 pt-3">

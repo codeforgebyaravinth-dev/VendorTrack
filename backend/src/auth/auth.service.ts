@@ -73,6 +73,10 @@ export class AuthService {
     };
   }
 
+  issueSessionForUser(user: User, deviceId?: string) {
+    return this.issueTokens(user, deviceId);
+  }
+
   async changePassword(userId: string, currentPassword: string, newPassword: string) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user || !user.isActive) {

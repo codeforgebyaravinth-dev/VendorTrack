@@ -268,6 +268,8 @@ export class ReportsService {
     const sheet = workbook.addWorksheet('Purchases');
     sheet.columns = [
       { header: 'Date', key: 'date', width: 14 },
+      { header: 'Type', key: 'recordType', width: 12 },
+      { header: 'Bill #', key: 'billNumber', width: 16 },
       { header: 'Mode', key: 'mode', width: 14 },
       { header: 'Vendor', key: 'vendor', width: 28 },
       { header: 'Product', key: 'product', width: 28 },
@@ -284,6 +286,8 @@ export class ReportsService {
     for (const p of rows) {
       sheet.addRow({
         date: p.purchaseDate.toISOString().slice(0, 10),
+        recordType: p.recordType,
+        billNumber: p.billNumber ?? '-',
         mode: p.entryMode,
         vendor: p.vendor?.name ?? '-',
         product: p.product?.name ?? '-',
@@ -312,6 +316,7 @@ export class ReportsService {
     sheet.columns = [
       { header: 'Order #', key: 'orderNumber', width: 20 },
       { header: 'Order Date', key: 'orderDate', width: 14 },
+      { header: 'Expected Date', key: 'expectedDate', width: 14 },
       { header: 'Vendor', key: 'vendor', width: 28 },
       { header: 'Mode', key: 'mode', width: 14 },
       { header: 'Status', key: 'status', width: 20 },
@@ -334,6 +339,7 @@ export class ReportsService {
       sheet.addRow({
         orderNumber: o.orderNumber,
         orderDate: o.orderDate.toISOString().slice(0, 10),
+        expectedDate: o.expectedDate ? o.expectedDate.toISOString().slice(0, 10) : '-',
         vendor: o.vendor.name,
         mode: o.entryMode,
         status: o.status,

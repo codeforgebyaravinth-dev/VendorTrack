@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   Camera,
   Copy,
+  FileCheck2,
   Save,
   Trash2,
 } from 'lucide-react';
@@ -15,6 +16,7 @@ import {
   EntryMode,
   Product,
   Purchase,
+  PurchaseRecordType,
   User,
   Vendor,
 } from '@/lib/types';
@@ -45,6 +47,8 @@ export function PurchaseDetailPage({
   const [purchase, setPurchase] = useState<Purchase | null>(null);
   const [loading, setLoading] = useState(true);
   const [entryMode, setEntryMode] = useState<EntryMode>('ITEM_WISE');
+  const [recordType, setRecordType] = useState<PurchaseRecordType>('PURCHASE');
+  const [billNumber, setBillNumber] = useState('');
   const [vendorId, setVendorId] = useState('');
   const [productId, setProductId] = useState('');
   const [quantity, setQuantity] = useState('');
@@ -72,6 +76,8 @@ export function PurchaseDetailPage({
       const data = await apiFetch<Purchase>(`/purchases/${purchaseId}`);
       setPurchase(data);
       setEntryMode(data.entryMode);
+      setRecordType(data.recordType ?? 'PURCHASE');
+      setBillNumber(data.billNumber || '');
       setVendorId(data.vendorId || '');
       setProductId(data.productId || '');
       setQuantity(
@@ -109,6 +115,8 @@ export function PurchaseDetailPage({
         method: 'PATCH',
         body: JSON.stringify({
           entryMode,
+          recordType,
+          billNumber: billNumber || '',
           vendorId: vendorId || '',
           productId: entryMode === 'ITEM_WISE' ? productId || '' : '',
           quantity: quantity ? Number(quantity) : undefined,
@@ -130,16 +138,18 @@ export function PurchaseDetailPage({
     }
   };
 
-  const handleUploadPhoto = async (file: File | null) => {
-    if (!file) return;
+  const handleUploadPhotos = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
     setUploading(true);
     setError(null);
     try {
-      const fd = new FormData();
-      fd.append('file', file);
-      fd.append('purchaseId', purchaseId);
-      await apiFetch('/attachments/upload', { method: 'POST', body: fd });
-      setFeedback('Photo uploaded.');
+      for (const file of Array.from(fileList)) {
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('purchaseId', purchaseId);
+        await apiFetch('/attachments/upload', { method: 'POST', body: fd });
+      }
+      setFeedback(`${fileList.length} photo(s) uploaded.`);
       await load();
       onUpdated();
     } catch (err) {
@@ -200,16 +210,27 @@ export function PurchaseDetailPage({
           </button>
           <div>
             <div className="text-sm font-bold text-slate-900">
-              {purchase.product?.name || 'Photo / Note Purchase'}
+              {purchase.product?.name || 'Photo / Note Slip'}
+              {purchase.billNumber ? ` · Bill #${purchase.billNumber}` : ''}
             </div>
             <div className="text-xs text-slate-500">
               {purchase.purchaseDate.slice(0, 10)} · Recorded by{' '}
               {purchase.createdBy?.fullName || '-'}
+              {purchase.batchId ? ` · Batch ${purchase.batchId}` : ''}
             </div>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`border px-2.5 py-1 text-xs font-bold uppercase ${
+              purchase.recordType === 'ENQUIRY'
+                ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                : 'border-emerald-300 bg-emerald-50 text-emerald-800'
+            }`}
+          >
+            {purchase.recordType === 'ENQUIRY' ? 'Rate Enquiry' : 'Purchase'}
+          </span>
           <span className="border border-slate-300 bg-slate-100 px-2.5 py-1 text-xs font-bold uppercase text-slate-700">
             {purchase.entryMode === 'IMAGE_NOTE' ? 'Photo / Note' : 'Item-Wise'}
           </span>
@@ -231,6 +252,22 @@ export function PurchaseDetailPage({
           )}
         </div>
       </div>
+
+      {/* Convert Quick Photo Slip Banner */}
+      {canEdit && purchase.entryMode === 'IMAGE_NOTE' && entryMode === 'IMAGE_NOTE' && (
+        <div className="vt-card flex flex-wrap items-center justify-between gap-3 border-l-4 border-l-amber-500 bg-amber-50/50 p-4">
+          <div className="text-sm text-slate-800">
+            <strong>Unprocessed Photo / Note Slip:</strong> View the bill photo on the left and enter item & rate details to track it in item price history.
+          </div>
+          <button
+            type="button"
+            onClick={() => setEntryMode('ITEM_WISE')}
+            className="inline-flex items-center gap-1.5 bg-amber-600 px-3.5 py-2 text-xs font-bold uppercase text-white hover:bg-amber-700"
+          >
+            <FileCheck2 className="h-4 w-4" /> Convert Slip to Item-Wise
+          </button>
+        </div>
+      )}
 
       {feedback && (
         <div className="border border-emerald-300 bg-emerald-50 px-4 py-2 text-sm font-medium text-emerald-800">
@@ -313,14 +350,13 @@ export function PurchaseDetailPage({
               {(user.isAdmin || user.canCreatePurchase || canEdit) && (
                 <label className="inline-flex cursor-pointer items-center gap-1 border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs font-semibold uppercase text-slate-800 hover:bg-slate-100">
                   <Camera className="h-3.5 w-3.5" />
-                  {uploading ? 'Uploading...' : 'Add Photo'}
+                  {uploading ? 'Uploading...' : 'Add Photos'}
                   <input
                     type="file"
+                    multiple
                     accept="image/*,.pdf"
                     className="hidden"
-                    onChange={(e) =>
-                      handleUploadPhoto(e.target.files?.[0] || null)
-                    }
+                    onChange={(e) => handleUploadPhotos(e.target.files)}
                   />
                 </label>
               )}
@@ -350,7 +386,7 @@ export function PurchaseDetailPage({
         <form onSubmit={handleSave} className="vt-card p-5 lg:col-span-7">
           <div className="flex items-center justify-between border-b border-slate-200 pb-3">
             <h3 className="text-sm font-bold uppercase tracking-wide text-slate-900">
-              {canEdit ? 'Edit Purchase Details' : 'Purchase Details'}
+              {canEdit ? 'Edit / Transcribe Purchase Details' : 'Purchase Details'}
             </h3>
             {canEdit && (
               <button
@@ -365,6 +401,38 @@ export function PurchaseDetailPage({
           </div>
 
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                Entry Mode
+              </label>
+              <select
+                disabled={!canEdit}
+                value={entryMode}
+                onChange={(e) => setEntryMode(e.target.value as EntryMode)}
+                className="w-full border border-slate-300 bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+              >
+                <option value="ITEM_WISE">Item-Wise Purchase</option>
+                <option value="IMAGE_NOTE">Photo / Note Slip Only</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                Record Type
+              </label>
+              <select
+                disabled={!canEdit}
+                value={recordType}
+                onChange={(e) =>
+                  setRecordType(e.target.value as PurchaseRecordType)
+                }
+                className="w-full border border-slate-300 bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+              >
+                <option value="PURCHASE">Actual Purchase</option>
+                <option value="ENQUIRY">Rate Enquiry (Quote)</option>
+              </select>
+            </div>
+
             <div>
               <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
                 Vendor (A-Z)
@@ -384,29 +452,50 @@ export function PurchaseDetailPage({
               </select>
             </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
-                Purchase Date
-              </label>
-              <input
-                type="date"
-                disabled={!canEdit}
-                value={purchaseDate}
-                onChange={(e) => setPurchaseDate(e.target.value)}
-                className="w-full border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100"
-              />
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                  Date
+                </label>
+                <input
+                  type="date"
+                  disabled={!canEdit}
+                  value={purchaseDate}
+                  onChange={(e) => setPurchaseDate(e.target.value)}
+                  className="w-full border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                  Bill #
+                </label>
+                <input
+                  type="text"
+                  disabled={!canEdit}
+                  value={billNumber}
+                  onChange={(e) => setBillNumber(e.target.value)}
+                  placeholder="Invoice #"
+                  className="w-full border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100"
+                />
+              </div>
             </div>
 
             {entryMode === 'ITEM_WISE' && (
               <>
                 <div className="sm:col-span-2">
                   <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
-                    Product
+                    Product *
                   </label>
                   <select
+                    required
                     disabled={!canEdit}
                     value={productId}
-                    onChange={(e) => setProductId(e.target.value)}
+                    onChange={(e) => {
+                      const nextPid = e.target.value;
+                      setProductId(nextPid);
+                      const prod = products.find((p) => p.id === nextPid);
+                      if (prod && !unit) setUnit(prod.unit);
+                    }}
                     className="w-full border border-slate-300 bg-white px-3 py-2 text-sm disabled:bg-slate-100"
                   >
                     <option value="">-- Select Product --</option>

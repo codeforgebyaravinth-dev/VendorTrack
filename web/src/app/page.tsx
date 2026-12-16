@@ -3,11 +3,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Centrifuge } from 'centrifuge';
 import {
+  Archive,
   FileSpreadsheet,
   LayoutDashboard,
   LogOut,
   Menu,
   Package,
+  PanelLeftClose,
+  PanelLeftOpen,
   RefreshCw,
   ShieldCheck,
   ShoppingCart,
@@ -17,6 +20,7 @@ import {
 } from 'lucide-react';
 import { AdminPanel } from '@/components/AdminPanel';
 import { AttachmentPreviewModal } from '@/components/AttachmentPreviewModal';
+import { BackupRestorePanel } from '@/components/BackupRestorePanel';
 import { BulkImportPanel } from '@/components/BulkImportPanel';
 import { CatalogPanel } from '@/components/CatalogPanel';
 import { MyProfilePanel } from '@/components/MyProfilePanel';
@@ -39,6 +43,7 @@ type Tab =
   | 'catalog'
   | 'import'
   | 'admin'
+  | 'backup'
   | 'profile';
 
 const VALID_TABS: Tab[] = [
@@ -48,6 +53,7 @@ const VALID_TABS: Tab[] = [
   'catalog',
   'import',
   'admin',
+  'backup',
   'profile',
 ];
 
@@ -62,7 +68,9 @@ interface NavParams {
 export default function HomePage() {
   const [user, setUser] = useState<User | null>(null);
   const [centrifugoToken, setCentrifugoToken] = useState<string | null>(null);
+  const [realtimeLive, setRealtimeLive] = useState(false);
   const [loadingAuth, setLoadingAuth] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [email, setEmail] = useState('admin@vendortrack.local');
@@ -162,10 +170,20 @@ export default function HomePage() {
 
   useEffect(() => {
     if (!centrifugoToken) return;
+    const configuredWs = process.env.NEXT_PUBLIC_CENTRIFUGO_WS_URL;
+    const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const isLocalHost =
+      window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1';
     const wsUrl =
-      process.env.NEXT_PUBLIC_CENTRIFUGO_WS_URL ||
-      'ws://localhost:8000/connection/websocket';
+      configuredWs &&
+      configuredWs !== 'auto' &&
+      (!configuredWs.includes('localhost') || isLocalHost)
+        ? configuredWs
+        : `${wsProto}//${window.location.hostname}:8000/connection/websocket`;
     const client = new Centrifuge(wsUrl, { token: centrifugoToken });
+    client.on('connected', () => setRealtimeLive(true));
+    client.on('disconnected', () => setRealtimeLive(false));
     const sub = client.newSubscription('company:updates');
     sub.on('publication', () => {
       loadData().catch(() => undefined);
@@ -174,6 +192,7 @@ export default function HomePage() {
     client.connect();
 
     return () => {
+      setRealtimeLive(false);
       sub.unsubscribe();
       client.disconnect();
     };
@@ -272,6 +291,15 @@ export default function HomePage() {
           >
             Sign In
           </button>
+          <div className="border-t border-slate-200 pt-3 text-center">
+            <a
+              href="/downloads/vendortrack.apk"
+              download="VendorTrack.apk"
+              className="text-xs font-medium text-indigo-700 hover:underline"
+            >
+              Download Android App (.apk) for Staff Phones
+            </a>
+          </div>
         </form>
       </div>
     );
@@ -300,6 +328,12 @@ export default function HomePage() {
       visible: user.isAdmin,
     },
     {
+      id: 'backup',
+      label: 'Backup & Restore',
+      icon: Archive,
+      visible: user.isAdmin,
+    },
+    {
       id: 'profile',
       label: 'My Profile',
       icon: UserCircle,
@@ -309,24 +343,47 @@ export default function HomePage() {
 
   const activeNav = navItems.find((n) => n.id === tab);
 
-  const SidebarContent = (
+  const renderSidebar = (compact: boolean) => (
     <div className="flex h-full flex-col justify-between bg-slate-900 text-slate-100">
       <div>
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
-          <div>
-            <div className="text-lg font-bold tracking-tight text-white">
-              VendorTrack
-            </div>
-            <div className="text-[11px] uppercase tracking-widest text-slate-400">
-              {user.isAdmin ? 'Admin Console' : 'Staff Console'}
-            </div>
-          </div>
-          <button
-            onClick={() => setMobileMenuOpen(false)}
-            className="p-1 text-slate-400 hover:text-white lg:hidden"
-          >
-            <X className="h-5 w-5" />
-          </button>
+        <div
+          className={`flex items-center border-b border-slate-800 py-4 ${
+            compact ? 'justify-center px-2' : 'justify-between px-5'
+          }`}
+        >
+          {compact ? (
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              title="Expand sidebar"
+              className="flex h-9 w-9 items-center justify-center border border-slate-700 bg-slate-800 text-sm font-extrabold tracking-tight text-white hover:bg-slate-700"
+            >
+              VT
+            </button>
+          ) : (
+            <>
+              <div>
+                <div className="text-lg font-bold tracking-tight text-white">
+                  VendorTrack
+                </div>
+                <div className="text-[11px] uppercase tracking-widest text-slate-400">
+                  {user.isAdmin ? 'Admin Console' : 'Staff Console'}
+                </div>
+              </div>
+              <button
+                onClick={() => {
+                  setSidebarOpen(false);
+                  setMobileMenuOpen(false);
+                }}
+                className="p-1 text-slate-400 hover:text-white"
+                title="Collapse sidebar to icons"
+                aria-label="Collapse sidebar"
+              >
+                <PanelLeftClose className="h-4 w-4 lg:block hidden" />
+                <X className="h-5 w-5 lg:hidden" />
+              </button>
+            </>
+          )}
         </div>
 
         <nav className="mt-2 flex flex-col">
@@ -338,31 +395,37 @@ export default function HomePage() {
               return (
                 <button
                   key={n.id}
+                  title={n.label}
                   onClick={() => {
                     navigate(n.id);
                     setMobileMenuOpen(false);
                   }}
-                  className={`flex items-center gap-3 border-l-4 px-5 py-3 text-left text-sm font-medium transition ${
+                  className={`flex items-center border-l-4 py-3 text-left text-sm font-medium transition ${
+                    compact ? 'justify-center px-2' : 'gap-3 px-5'
+                  } ${
                     isActive
                       ? 'border-indigo-400 bg-slate-800 text-white'
                       : 'border-transparent text-slate-300 hover:bg-slate-800/60 hover:text-white'
                   }`}
                 >
                   <Icon className="h-4 w-4 shrink-0" />
-                  <span>{n.label}</span>
+                  {!compact && <span className="truncate">{n.label}</span>}
                 </button>
               );
             })}
         </nav>
       </div>
 
-      <div className="border-t border-slate-800 p-4">
+      <div className={`border-t border-slate-800 ${compact ? 'p-2' : 'p-4'}`}>
         <button
+          title={`${user.fullName} (${user.email})`}
           onClick={() => {
             navigate('profile');
             setMobileMenuOpen(false);
           }}
-          className="mb-3 flex w-full items-center gap-2.5 text-left hover:opacity-90"
+          className={`mb-3 flex w-full items-center hover:opacity-90 ${
+            compact ? 'justify-center' : 'gap-2.5 text-left'
+          }`}
         >
           <StaffAvatar
             userId={user.id}
@@ -370,18 +433,24 @@ export default function HomePage() {
             hasPhoto={user.hasPhoto}
             sizeClass="h-9 w-9 text-xs"
           />
-          <div className="min-w-0">
-            <div className="truncate text-sm font-semibold text-white">
-              {user.fullName}
+          {!compact && (
+            <div className="min-w-0">
+              <div className="truncate text-sm font-semibold text-white">
+                {user.fullName}
+              </div>
+              <div className="truncate text-xs text-slate-400">{user.email}</div>
             </div>
-            <div className="truncate text-xs text-slate-400">{user.email}</div>
-          </div>
+          )}
         </button>
         <button
+          title="Logout"
           onClick={handleLogout}
-          className="flex w-full items-center justify-center gap-2 border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-200 hover:bg-slate-700"
+          className={`flex w-full items-center justify-center border border-slate-700 bg-slate-800 py-2 text-xs font-semibold uppercase tracking-wide text-slate-200 hover:bg-slate-700 ${
+            compact ? 'px-2' : 'gap-2 px-3'
+          }`}
         >
-          <LogOut className="h-3.5 w-3.5" /> Logout
+          <LogOut className="h-3.5 w-3.5 shrink-0" />
+          {!compact && <span>Logout</span>}
         </button>
       </div>
     </div>
@@ -430,13 +499,17 @@ export default function HomePage() {
 
   return (
     <div className="flex min-h-screen bg-[#eef2f6]">
-      <aside className="hidden w-64 shrink-0 border-r border-slate-300 lg:block">
-        <div className="sticky top-0 h-screen">{SidebarContent}</div>
+      <aside
+        className={`hidden shrink-0 border-r border-slate-300 transition-all duration-200 lg:block ${
+          sidebarOpen ? 'w-64' : 'w-16'
+        }`}
+      >
+        <div className="sticky top-0 h-screen">{renderSidebar(!sidebarOpen)}</div>
       </aside>
 
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div className="w-64 shrink-0">{SidebarContent}</div>
+          <div className="w-64 shrink-0">{renderSidebar(false)}</div>
           <div
             className="flex-1 bg-black/50"
             onClick={() => setMobileMenuOpen(false)}
@@ -454,17 +527,45 @@ export default function HomePage() {
             >
               <Menu className="h-5 w-5" />
             </button>
+            <button
+              onClick={() => setSidebarOpen((prev) => !prev)}
+              className="hidden border border-slate-300 p-1.5 text-slate-700 hover:bg-slate-100 lg:inline-flex"
+              title={sidebarOpen ? 'Close sidebar' : 'Open sidebar'}
+              aria-label={sidebarOpen ? 'Close sidebar' : 'Open sidebar'}
+            >
+              {sidebarOpen ? (
+                <PanelLeftClose className="h-4 w-4" />
+              ) : (
+                <PanelLeftOpen className="h-4 w-4" />
+              )}
+            </button>
             <h1 className="text-base font-bold uppercase tracking-wide text-slate-900">
               {activeNav?.label ?? 'Dashboard'}
             </h1>
           </div>
 
-          <button
-            onClick={() => loadData()}
-            className="inline-flex items-center gap-1.5 border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-slate-700 shadow-xs hover:bg-slate-50"
-          >
-            <RefreshCw className="h-3.5 w-3.5" /> Sync
-          </button>
+          <div className="flex items-center gap-2.5">
+            <span
+              className={`hidden items-center gap-1.5 border px-2.5 py-1 text-[11px] font-bold uppercase sm:inline-flex ${
+                realtimeLive
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                  : 'border-slate-300 bg-slate-100 text-slate-600'
+              }`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  realtimeLive ? 'bg-emerald-600' : 'bg-slate-400'
+                }`}
+              />
+              {realtimeLive ? 'Live Sync' : 'Connecting'}
+            </span>
+            <button
+              onClick={() => loadData()}
+              className="inline-flex items-center gap-1.5 border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-slate-700 shadow-xs hover:bg-slate-50"
+            >
+              <RefreshCw className="h-3.5 w-3.5" /> Sync
+            </button>
+          </div>
         </header>
 
         <main className="mx-auto w-full max-w-7xl flex-1 p-5">
@@ -543,6 +644,15 @@ export default function HomePage() {
               currentUserId={user.id}
               selectedStaffId={selectedStaffId}
               onSelectStaff={(id) => navigate('admin', { staffId: id })}
+            />
+          )}
+          {tab === 'backup' && user.isAdmin && (
+            <BackupRestorePanel
+              onRestored={async (session) => {
+                setUser(session.user);
+                setCentrifugoToken(session.centrifugoToken);
+                await loadData();
+              }}
             />
           )}
           {tab === 'profile' && (

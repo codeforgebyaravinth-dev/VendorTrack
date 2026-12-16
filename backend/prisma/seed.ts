@@ -63,6 +63,8 @@ async function main() {
       designation: 'Billing Counter Executive',
       department: 'Billing & Receiving',
       deviceName: 'Counter Phone 1',
+      passwordHash: staffHash,
+      isActive: true,
     },
     create: {
       email: 'staff@vendortrack.local',

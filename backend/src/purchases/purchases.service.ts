@@ -3,10 +3,11 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { EntryMode, Prisma } from '@prisma/client';
+import { EntryMode, Prisma, PurchaseRecordType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import {
+  CreatePurchaseBillDto,
   CreatePurchaseDto,
   PurchaseFilterQuery,
   UpdatePurchaseDto,
@@ -34,11 +35,18 @@ export class PurchasesService {
   ) {}
 
   findAll(filters: PurchaseFilterQuery) {
+    const rawSearch = filters.search?.trim() || '';
+    const cleanSearch = rawSearch.replace(/^#+/, '').trim();
     const where: Prisma.PurchaseWhereInput = {
       deletedAt: null,
       ...(filters.vendorId ? { vendorId: filters.vendorId } : {}),
       ...(filters.productId ? { productId: filters.productId } : {}),
       ...(filters.entryMode ? { entryMode: filters.entryMode } : {}),
+      ...(filters.recordType ? { recordType: filters.recordType } : {}),
+      ...(filters.createdById ? { createdById: filters.createdById } : {}),
+      ...(filters.needsDetails
+        ? { entryMode: EntryMode.IMAGE_NOTE, productId: null }
+        : {}),
       ...(filters.fromDate || filters.toDate
         ? {
             purchaseDate: {
@@ -47,18 +55,30 @@ export class PurchasesService {
             },
           }
         : {}),
-      ...(filters.search?.trim()
+      ...(cleanSearch
         ? {
             OR: [
-              { notes: { contains: filters.search.trim(), mode: 'insensitive' } },
+              { notes: { contains: rawSearch, mode: 'insensitive' } },
+              {
+                billNumber: {
+                  contains: cleanSearch,
+                  mode: 'insensitive',
+                },
+              },
+              {
+                batchId: {
+                  contains: cleanSearch,
+                  mode: 'insensitive',
+                },
+              },
               {
                 vendor: {
-                  name: { contains: filters.search.trim(), mode: 'insensitive' },
+                  name: { contains: cleanSearch, mode: 'insensitive' },
                 },
               },
               {
                 product: {
-                  name: { contains: filters.search.trim(), mode: 'insensitive' },
+                  name: { contains: cleanSearch, mode: 'insensitive' },
                 },
               },
             ],
@@ -112,13 +132,18 @@ export class PurchasesService {
       const purchase = await tx.purchase.create({
         data: {
           entryMode: mode,
+          recordType: dto.recordType ?? PurchaseRecordType.PURCHASE,
+          billNumber: dto.billNumber?.trim() || null,
+          batchId: dto.batchId?.trim() || null,
           vendorId: dto.vendorId || null,
           productId: dto.productId || null,
           quantity: dto.quantity ?? null,
           unit: dto.unit?.trim() || null,
           unitPrice: dto.unitPrice ?? null,
           totalPrice: computedTotal ?? null,
-          purchaseDate: dto.purchaseDate ? new Date(dto.purchaseDate) : new Date(),
+          purchaseDate: dto.purchaseDate
+            ? new Date(dto.purchaseDate)
+            : new Date(),
           notes: dto.notes?.trim() || null,
           clientMutationId: dto.clientMutationId || null,
           createdById: userId,
@@ -138,6 +163,73 @@ export class PurchasesService {
     });
 
     return created;
+  }
+
+  async createBulkBill(dto: CreatePurchaseBillDto, userId: string) {
+    if (!dto.items || dto.items.length === 0) {
+      throw new BadRequestException('At least one bill item is required');
+    }
+
+    const purchaseDate = dto.purchaseDate
+      ? new Date(dto.purchaseDate)
+      : new Date();
+    const ymd = purchaseDate.toISOString().slice(0, 10).replace(/-/g, '');
+    const batchId = `BILL-${ymd}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+    const recordType = dto.recordType ?? PurchaseRecordType.PURCHASE;
+
+    const purchases = await this.prisma.$transaction(async (tx) => {
+      const createdRows: Array<
+        Prisma.PurchaseGetPayload<{ include: typeof PURCHASE_INCLUDE }>
+      > = [];
+      const affectedProductIds = new Set<string>();
+
+      for (const item of dto.items) {
+        const computedTotal =
+          item.totalPrice ??
+          (item.quantity !== undefined && item.unitPrice !== undefined
+            ? Number((item.quantity * item.unitPrice).toFixed(2))
+            : undefined);
+
+        const row = await tx.purchase.create({
+          data: {
+            entryMode: EntryMode.ITEM_WISE,
+            recordType,
+            billNumber: dto.billNumber?.trim() || null,
+            batchId,
+            vendorId: dto.vendorId || null,
+            productId: item.productId,
+            quantity: item.quantity ?? null,
+            unit: item.unit?.trim() || null,
+            unitPrice: item.unitPrice ?? null,
+            totalPrice: computedTotal ?? null,
+            purchaseDate,
+            notes: item.notes?.trim() || dto.notes?.trim() || null,
+            createdById: userId,
+          },
+          include: PURCHASE_INCLUDE,
+        });
+        createdRows.push(row);
+        affectedProductIds.add(item.productId);
+      }
+
+      for (const pid of affectedProductIds) {
+        await this.refreshProductLatestPrice(tx, pid);
+      }
+
+      return createdRows;
+    });
+
+    await this.realtime.publishCompanyEvent('purchase.created', {
+      batchId,
+      count: purchases.length,
+    });
+
+    return {
+      batchId,
+      count: purchases.length,
+      primaryPurchaseId: purchases[0]?.id ?? null,
+      purchases,
+    };
   }
 
   async update(id: string, dto: UpdatePurchaseDto, userId: string) {
@@ -166,6 +258,12 @@ export class PurchasesService {
         where: { id },
         data: {
           ...(dto.entryMode !== undefined ? { entryMode: dto.entryMode } : {}),
+          ...(dto.recordType !== undefined
+            ? { recordType: dto.recordType }
+            : {}),
+          ...(dto.billNumber !== undefined
+            ? { billNumber: dto.billNumber?.trim() || null }
+            : {}),
           ...(dto.vendorId !== undefined
             ? { vendorId: dto.vendorId || null }
             : {}),
@@ -173,7 +271,9 @@ export class PurchasesService {
             ? { productId: dto.productId || null }
             : {}),
           ...(dto.quantity !== undefined ? { quantity: dto.quantity } : {}),
-          ...(dto.unit !== undefined ? { unit: dto.unit?.trim() || null } : {}),
+          ...(dto.unit !== undefined
+            ? { unit: dto.unit?.trim() || null }
+            : {}),
           ...(dto.unitPrice !== undefined ? { unitPrice: dto.unitPrice } : {}),
           ...(nextTotal !== undefined ? { totalPrice: nextTotal } : {}),
           ...(dto.purchaseDate !== undefined

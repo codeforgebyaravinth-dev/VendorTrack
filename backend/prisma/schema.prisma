@@ -12,6 +12,11 @@ enum EntryMode {
   IMAGE_NOTE
 }
 
+enum PurchaseRecordType {
+  PURCHASE
+  ENQUIRY
+}
+
 enum OrderStatus {
   ORDERED
   PARTIALLY_RECEIVED
@@ -152,10 +157,13 @@ model Product {
 }
 
 model Purchase {
-  id               String    @id @default(uuid())
-  entryMode        EntryMode @default(ITEM_WISE)
+  id               String             @id @default(uuid())
+  entryMode        EntryMode          @default(ITEM_WISE)
+  recordType       PurchaseRecordType @default(PURCHASE)
+  billNumber       String?
+  batchId          String?
   vendorId         String?
-  vendor           Vendor?   @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  vendor           Vendor?            @relation(fields: [vendorId], references: [id], onDelete: SetNull)
   productId        String?
   product          Product?  @relation(fields: [productId], references: [id], onDelete: SetNull)
 
@@ -182,6 +190,8 @@ model Purchase {
 
   @@index([vendorId])
   @@index([productId])
+  @@index([batchId])
+  @@index([recordType])
   @@index([purchaseDate])
   @@index([updatedAt])
 }
@@ -193,6 +203,7 @@ model Order {
   vendorId         String
   vendor           Vendor      @relation(fields: [vendorId], references: [id])
   orderDate        DateTime    @default(now())
+  expectedDate     DateTime?
   status           OrderStatus @default(ORDERED)
   notes            String?
 

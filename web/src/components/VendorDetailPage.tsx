@@ -4,19 +4,31 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Package,
+  Phone,
   Save,
   ShoppingCart,
   Trash2,
 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
-import { OrderStatus, User, Vendor } from '@/lib/types';
+import { OrderStatus, PurchaseRecordType, User, Vendor } from '@/lib/types';
 
 interface VendorDetailResponse extends Vendor {
   _count: { purchases: number; orders: number };
+  suppliedItems?: Array<{
+    productId: string;
+    productName: string;
+    unit: string;
+    latestPrice: number;
+    lowestPrice: number;
+    lastDate: string;
+    purchaseCount: number;
+  }>;
   purchases: Array<{
     id: string;
     purchaseDate: string;
     entryMode: string;
+    recordType?: PurchaseRecordType;
+    billNumber?: string | null;
     quantity?: string | number | null;
     unit?: string | null;
     unitPrice?: string | number | null;
@@ -28,6 +40,7 @@ interface VendorDetailResponse extends Vendor {
     id: string;
     orderNumber: string;
     orderDate: string;
+    expectedDate?: string | null;
     status: OrderStatus;
     notes?: string | null;
     items: Array<{
@@ -61,7 +74,7 @@ export function VendorDetailPage({
 }) {
   const [vendor, setVendor] = useState<VendorDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<'purchases' | 'orders'>('purchases');
+  const [tab, setTab] = useState<'items' | 'purchases' | 'orders'>('items');
 
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -151,6 +164,8 @@ export function VendorDetailPage({
     );
   }
 
+  const suppliedItems = vendor.suppliedItems ?? [];
+
   return (
     <div className="space-y-5">
       <div className="vt-card flex flex-wrap items-center justify-between gap-3 px-5 py-3">
@@ -162,11 +177,22 @@ export function VendorDetailPage({
             <ArrowLeft className="h-4 w-4" /> Back
           </button>
           <div>
-            <div className="text-base font-bold text-slate-900">
-              {vendor.name}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-base font-bold text-slate-900">
+                {vendor.name}
+              </span>
+              {vendor.phone && (
+                <a
+                  href={`tel:${vendor.phone}`}
+                  className="inline-flex items-center gap-1 border border-slate-300 bg-slate-50 px-2 py-0.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                >
+                  <Phone className="h-3 w-3" /> {vendor.phone}
+                </a>
+              )}
             </div>
             <div className="text-xs text-slate-500">
-              {vendor._count.purchases} purchases · {vendor._count.orders} orders
+              {suppliedItems.length} items · {vendor._count.purchases} purchases ·{' '}
+              {vendor._count.orders} orders
             </div>
           </div>
         </div>
@@ -309,9 +335,20 @@ export function VendorDetailPage({
         <div className="vt-card p-5 lg:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
             <h3 className="text-xs font-bold uppercase tracking-wide text-slate-900">
-              Vendor Transaction History
+              Vendor Rate Card & Activity
             </h3>
             <div className="flex border border-slate-300 bg-slate-100">
+              <button
+                type="button"
+                onClick={() => setTab('items')}
+                className={`px-3 py-1 text-xs font-bold uppercase ${
+                  tab === 'items'
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                Items ({suppliedItems.length})
+              </button>
               <button
                 type="button"
                 onClick={() => setTab('purchases')}
@@ -338,6 +375,34 @@ export function VendorDetailPage({
           </div>
 
           <div className="mt-3 divide-y divide-slate-200 text-sm">
+            {tab === 'items' &&
+              (suppliedItems.length === 0 ? (
+                <p className="py-6 text-center text-slate-500">
+                  No priced items recorded for this vendor yet.
+                </p>
+              ) : (
+                suppliedItems.map((item) => (
+                  <div
+                    key={item.productId}
+                    className="flex flex-wrap items-center justify-between gap-2 py-2.5"
+                  >
+                    <div>
+                      <div className="font-semibold text-slate-900">
+                        {item.productName}
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        Lowest: ₹{item.lowestPrice.toFixed(2)}/{item.unit} ·{' '}
+                        {item.purchaseCount} entries · Last{' '}
+                        {item.lastDate.slice(0, 10)}
+                      </div>
+                    </div>
+                    <div className="font-bold text-indigo-700">
+                      ₹{item.latestPrice.toFixed(2)} / {item.unit}
+                    </div>
+                  </div>
+                ))
+              ))}
+
             {tab === 'purchases' &&
               (vendor.purchases.length === 0 ? (
                 <p className="py-6 text-center text-slate-500">
@@ -352,8 +417,24 @@ export function VendorDetailPage({
                     className="flex w-full items-center justify-between py-2.5 text-left hover:bg-slate-50"
                   >
                     <div>
-                      <div className="font-semibold text-indigo-700">
-                        {p.product?.name || '[Photo / Note Purchase]'}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-indigo-700">
+                          {p.product?.name || '[Photo / Note Purchase]'}
+                        </span>
+                        <span
+                          className={`border px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                            p.recordType === 'ENQUIRY'
+                              ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                              : 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                          }`}
+                        >
+                          {p.recordType === 'ENQUIRY' ? 'Enquiry' : 'Purchase'}
+                        </span>
+                        {p.billNumber && (
+                          <span className="text-[11px] text-slate-500">
+                            #{p.billNumber}
+                          </span>
+                        )}
                       </div>
                       <div className="text-xs text-slate-500">
                         {p.purchaseDate.slice(0, 10)}
@@ -389,7 +470,9 @@ export function VendorDetailPage({
                         {o.orderNumber}
                       </div>
                       <div className="text-xs text-slate-500">
-                        {o.orderDate.slice(0, 10)} ·{' '}
+                        {o.orderDate.slice(0, 10)}
+                        {o.expectedDate ? ` · Due ${o.expectedDate.slice(0, 10)}` : ''}
+                        {' · '}
                         {o.items.length > 0
                           ? o.items
                               .map(

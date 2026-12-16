@@ -241,6 +241,9 @@ data class NamedRefDto(val id: String, val fullName: String? = null, val name: S
 data class PurchaseDto(
     val id: String,
     val entryMode: String,
+    val recordType: String = "PURCHASE",
+    val billNumber: String? = null,
+    val batchId: String? = null,
     val vendorId: String? = null,
     val productId: String? = null,
     val quantity: Double? = null,
@@ -257,6 +260,8 @@ data class PurchaseDto(
 
 data class CreatePurchaseRequest(
     val entryMode: String = "ITEM_WISE",
+    val recordType: String = "PURCHASE",
+    val billNumber: String? = null,
     val vendorId: String? = null,
     val productId: String? = null,
     val quantity: Double? = null,
@@ -300,6 +305,7 @@ data class OrderDto(
     val entryMode: String,
     val vendorId: String,
     val orderDate: String,
+    val expectedDate: String? = null,
     val status: String,
     val notes: String? = null,
     val createdBy: NamedRefDto? = null,

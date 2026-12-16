@@ -15,7 +15,12 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
-import { CreateOrderDto, ReceiveOrderDto, UpdateOrderDto } from './dto/order.dto';
+import {
+  AddOrderItemsDto,
+  CreateOrderDto,
+  ReceiveOrderDto,
+  UpdateOrderDto,
+} from './dto/order.dto';
 import { OrdersService } from './orders.service';
 
 @ApiTags('Orders & Receiving')
@@ -66,6 +71,12 @@ export class OrdersController {
   @RequirePermissions('canCreateOrder')
   update(@Param('id') id: string, @Body() dto: UpdateOrderDto) {
     return this.ordersService.update(id, dto);
+  }
+
+  @Post(':id/items')
+  @RequirePermissions('canCreateOrder')
+  addItems(@Param('id') id: string, @Body() dto: AddOrderItemsDto) {
+    return this.ordersService.addItems(id, dto);
   }
 
   @Patch(':id/cancel')

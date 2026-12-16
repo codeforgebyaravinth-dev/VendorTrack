@@ -56,14 +56,14 @@ export function StaffAvatar({
       <img
         src={imgUrl}
         alt={fullName}
-        className={`${sizeClass} shrink-0 border border-slate-300 object-cover`}
+        className={`${sizeClass} shrink-0 rounded-full border border-slate-300 object-cover`}
       />
     );
   }
 
   return (
     <div
-      className={`${sizeClass} flex shrink-0 items-center justify-center border border-slate-300 bg-slate-800 font-bold tracking-wider text-white`}
+      className={`${sizeClass} flex shrink-0 items-center justify-center rounded-full border border-slate-300 bg-slate-800 font-bold tracking-wider text-white`}
     >
       {initials || 'ST'}
     </div>

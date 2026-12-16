@@ -1,12 +1,15 @@
 package com.telestack.vendortrack.ui
 
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,26 +20,39 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -47,7 +63,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.telestack.vendortrack.data.local.ProductEntity
 import com.telestack.vendortrack.data.local.VendorEntity
@@ -83,86 +102,163 @@ fun OrdersScreen(
     var showCreate by remember { mutableStateOf(initialDraft != null) }
 
     val filtered = orders.filter { o ->
-        val matchesStatus = statusFilter == null || o.status == statusFilter
-        val matchesQuery = search.isBlank() || listOfNotNull(o.orderNumber, o.vendorName, o.itemsSummary, o.notes)
-            .any { it.contains(search, ignoreCase = true) }
+        val q = search.trim().removePrefix("#").trim()
+        val today = java.time.LocalDate.now().toString()
+        val isOverdue = !o.expectedDate.isNullOrBlank() && o.status != "RECEIVED" && o.status != "CANCELLED" && o.expectedDate.take(10) < today
+        val matchesStatus = when (statusFilter) {
+            null -> true
+            "OVERDUE" -> isOverdue
+            else -> o.status == statusFilter
+        }
+        val matchesQuery = q.isBlank() || listOfNotNull(o.orderNumber, o.vendorName, o.itemsSummary, o.notes)
+            .any { it.contains(q, ignoreCase = true) }
         matchesStatus && matchesQuery
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(VtColors.Canvas)
-            .padding(14.dp)
-    ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+    Scaffold(
+        containerColor = VtColors.Canvas,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        floatingActionButton = {
+            if (user.isAdmin || user.canCreateOrder) {
+                ExtendedFloatingActionButton(
+                    onClick = { showCreate = true },
+                    containerColor = VtColors.Indigo700,
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(16.dp),
+                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                    text = { Text("New Order", fontWeight = FontWeight.Bold) }
+                )
+            }
+        }
+    ) { fabPad ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(fabPad)
+                .padding(horizontal = 16.dp)
         ) {
-            Text("ORDERS (${filtered.size})", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Spacer(Modifier.height(12.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("Orders", style = MaterialTheme.typography.titleLarge)
+                    Text("${filtered.size} vendor orders", style = MaterialTheme.typography.bodySmall, color = VtColors.Slate500)
+                }
                 if (user.isAdmin || user.canExport) {
-                    OutlinedButton(onClick = { vm.exportReport("ORDERS", false) }) { Text("Excel") }
-                    OutlinedButton(onClick = { vm.exportReport("ORDERS", true) }) { Text("PDF") }
-                }
-                if (user.isAdmin || user.canCreateOrder) {
-                    Button(onClick = { showCreate = true }) { Text("+ New") }
-                }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = search,
-            onValueChange = { search = it },
-            placeholder = { Text("Search order #, vendor, item...") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true
-        )
-        Spacer(Modifier.height(6.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(
-                null to "All",
-                "ORDERED" to "Ordered",
-                "PARTIALLY_RECEIVED" to "Partial",
-                "RECEIVED" to "Received"
-            ).forEach { (statusVal, label) ->
-                item {
-                    FilterChip(
-                        selected = statusFilter == statusVal,
-                        onClick = { statusFilter = statusVal },
-                        label = { Text(label) }
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(filtered, key = { it.id }) { o ->
-                VtCard(onClick = { onOpenOrder(o.id) }) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(o.vendorName ?: "Vendor", fontWeight = FontWeight.Bold)
-                            Text("${o.orderNumber} · ${o.orderDate.take(10)}", style = MaterialTheme.typography.bodySmall, color = VtColors.Slate500)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilledTonalButton(
+                            onClick = { vm.exportReport("ORDERS", false) },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Excel")
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            OrderStatusPill(o.status)
-                            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = VtColors.Slate500)
+                        FilledTonalButton(
+                            onClick = { vm.exportReport("ORDERS", true) },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("PDF")
                         }
                     }
-                    Spacer(Modifier.height(4.dp))
-                    Text(o.itemsSummary, style = MaterialTheme.typography.bodySmall, color = VtColors.Slate700)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (o.attachmentCount > 0) {
-                            StatusPill("${o.attachmentCount} Paper Photo", VtColors.Slate700, VtColors.SurfaceAlt, VtColors.Border)
-                        }
-                        if (o.pendingSync) {
-                            StatusPill("Offline Queued", VtColors.Amber700, VtColors.Amber50, VtColors.Amber700.copy(alpha = 0.4f))
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            VtSearchBar(
+                query = search,
+                onQueryChange = { search = it },
+                placeholder = "Search #order, vendor, item..."
+            )
+            Spacer(Modifier.height(8.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    null to "All",
+                    "ORDERED" to "Ordered",
+                    "PARTIALLY_RECEIVED" to "Partial",
+                    "OVERDUE" to "Overdue",
+                    "RECEIVED" to "Received"
+                ).forEach { (statusVal, label) ->
+                    item {
+                        val isOverdueChip = statusVal == "OVERDUE"
+                        FilterChip(
+                            selected = statusFilter == statusVal,
+                            onClick = { statusFilter = statusVal },
+                            shape = CircleShape,
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = if (isOverdueChip) VtColors.Red50 else VtColors.Indigo50,
+                                selectedLabelColor = if (isOverdueChip) VtColors.Red700 else VtColors.Indigo700
+                            ),
+                            label = { Text(label) }
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+
+            if (filtered.isEmpty()) {
+                EmptyStateCard(
+                    title = "No Orders Match",
+                    subtitle = "Tap + New Order to place an item-wise or handwritten paper order."
+                )
+            } else {
+                val todayStr = remember { java.time.LocalDate.now().toString() }
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 84.dp)
+                ) {
+                    items(filtered, key = { it.id }) { o ->
+                        val isOverdue = !o.expectedDate.isNullOrBlank() && o.status != "RECEIVED" && o.status != "CANCELLED" && o.expectedDate.take(10) < todayStr
+                        VtCard(
+                            onClick = { onOpenOrder(o.id) },
+                            borderColor = if (isOverdue) VtColors.Red700.copy(alpha = 0.35f) else VtColors.Border
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    MonogramBadge(o.vendorName ?: "Vendor")
+                                    Spacer(Modifier.width(12.dp))
+                                    Column {
+                                        Text(o.vendorName ?: "Vendor", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("${o.orderNumber} · ${o.orderDate.take(10)}", style = MaterialTheme.typography.bodySmall, color = VtColors.Slate500, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    OrderStatusPill(o.status)
+                                    Spacer(Modifier.width(4.dp))
+                                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = VtColors.Slate500)
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(o.itemsSummary, style = MaterialTheme.typography.bodySmall, color = VtColors.Slate700, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (o.attachmentCount > 0 || o.pendingSync || isOverdue || (!o.expectedDate.isNullOrBlank() && o.status != "RECEIVED" && o.status != "CANCELLED")) {
+                                Spacer(Modifier.height(8.dp))
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (isOverdue) {
+                                        item { StatusPill("Overdue (${o.expectedDate?.take(10)})", VtColors.Red700, VtColors.Red50) }
+                                    } else if (!o.expectedDate.isNullOrBlank() && o.status != "RECEIVED" && o.status != "CANCELLED") {
+                                        item { StatusPill("Due ${o.expectedDate.take(10)}", VtColors.Indigo700, VtColors.Indigo50) }
+                                    }
+                                    if (o.attachmentCount > 0) {
+                                        item { StatusPill("${o.attachmentCount} Paper Photo", VtColors.Slate700, VtColors.SurfaceAlt, VtColors.Border) }
+                                    }
+                                    if (o.pendingSync) {
+                                        item { StatusPill("Offline Queued", VtColors.Amber700, VtColors.Amber50) }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -171,7 +267,7 @@ fun OrdersScreen(
     }
 
     if (showCreate) {
-        NewOrderDialog(
+        NewOrderBottomSheet(
             vm = vm,
             user = user,
             vendors = vendors,
@@ -197,8 +293,9 @@ private data class OrderRowDraft(
     val price: String = ""
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NewOrderDialog(
+private fun NewOrderBottomSheet(
     vm: VendorTrackViewModel,
     user: UserDto,
     vendors: List<VendorEntity>,
@@ -208,6 +305,7 @@ private fun NewOrderDialog(
     onSave: (String, VendorEntity, List<Triple<ProductEntity, Double, Pair<String, Double?>>>, String?, Uri?) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var mode by remember { mutableStateOf(draft?.entryMode ?: "ITEM_WISE") }
     var selectedVendor by remember { mutableStateOf(vendors.find { it.id == draft?.vendorId }) }
     var rows by remember {
@@ -229,37 +327,51 @@ private fun NewOrderDialog(
     var showQuickVendor by remember { mutableStateOf(false) }
     var quickVendorName by remember { mutableStateOf("") }
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text("Create Order") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = mode == "ITEM_WISE",
-                        onClick = { mode = "ITEM_WISE" },
-                        label = { Text("Item-Wise") }
-                    )
-                    FilterChip(
-                        selected = mode == "IMAGE_NOTE",
-                        onClick = { mode = "IMAGE_NOTE" },
-                        label = { Text("Paper Photo / Note") }
-                    )
-                }
+        sheetState = sheetState,
+        containerColor = VtColors.Surface,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("Create Vendor Order", style = MaterialTheme.typography.titleLarge)
 
-                if (showQuickVendor) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = quickVendorName,
-                            onValueChange = { quickVendorName = it },
-                            label = { Text("Vendor Name") },
-                            modifier = Modifier.weight(1f),
-                            singleLine = true
-                        )
-                        Button(onClick = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = mode == "ITEM_WISE",
+                    onClick = { mode = "ITEM_WISE" },
+                    shape = CircleShape,
+                    label = { Text("Item-Wise") }
+                )
+                FilterChip(
+                    selected = mode == "IMAGE_NOTE",
+                    onClick = { mode = "IMAGE_NOTE" },
+                    shape = CircleShape,
+                    label = { Text("Paper Photo / Note") }
+                )
+            }
+
+            if (showQuickVendor) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = quickVendorName,
+                        onValueChange = { quickVendorName = it },
+                        label = { Text("Vendor Name") },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = vtTextFieldColors(),
+                        modifier = Modifier.weight(1f),
+                        singleLine = true
+                    )
+                    Button(
+                        shape = RoundedCornerShape(14.dp),
+                        onClick = {
                             scope.launch {
                                 val created = vm.addVendorImmediate(quickVendorName)
                                 if (created != null) {
@@ -268,43 +380,61 @@ private fun NewOrderDialog(
                                     showQuickVendor = false
                                 }
                             }
-                        }) { Text("Add") }
-                    }
-                } else {
-                    SimpleDropdown(
-                        label = "Vendor * (A-Z)",
-                        items = vendors,
-                        selectedLabel = selectedVendor?.name ?: "",
-                        itemLabel = { it.name },
-                        onSelect = { selectedVendor = it }
-                    )
-                    if (user.isAdmin || user.canManageCatalog) {
-                        TextButton(onClick = { showQuickVendor = true }) { Text("+ Quick Vendor") }
+                        }
+                    ) { Text("Add") }
+                }
+            } else {
+                SimpleDropdown(
+                    label = "Vendor * (A-Z)",
+                    items = vendors,
+                    selectedLabel = selectedVendor?.name ?: "",
+                    itemLabel = { it.name },
+                    onSelect = { selectedVendor = it }
+                )
+                if (user.isAdmin || user.canManageCatalog) {
+                    TextButton(onClick = { showQuickVendor = true }) { Text("+ Quick Add Vendor") }
+                }
+            }
+
+            if (mode == "ITEM_WISE") {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Order Items (${rows.size})", style = MaterialTheme.typography.labelLarge)
+                    TextButton(onClick = { rows = rows + OrderRowDraft() }) {
+                        Text("+ Add Item Row")
                     }
                 }
 
-                if (mode == "ITEM_WISE") {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                rows.forEachIndexed { idx, row ->
+                    Surface(
+                        color = VtColors.SurfaceAlt,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Items (${rows.size})", style = MaterialTheme.typography.labelLarge)
-                        TextButton(onClick = { rows = rows + OrderRowDraft() }) {
-                            Text("+ Add Item")
-                        }
-                    }
-
-                    rows.forEachIndexed { idx, row ->
                         Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, VtColors.Border)
-                                .padding(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Item #${idx + 1}", style = MaterialTheme.typography.labelLarge, color = VtColors.Slate700)
+                                if (rows.size > 1) {
+                                    IconButton(
+                                        onClick = { rows = rows.filterIndexed { i, _ -> i != idx } },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(Icons.Default.Close, contentDescription = "Remove row", modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
                             SimpleDropdown(
-                                label = "Product #${idx + 1} *",
+                                label = "Product *",
                                 items = products,
                                 selectedLabel = row.product?.name ?: "",
                                 itemLabel = { it.name },
@@ -320,11 +450,13 @@ private fun NewOrderDialog(
                                     }
                                 }
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedTextField(
                                     row.qty,
                                     { q -> rows = rows.toMutableList().also { it[idx] = row.copy(qty = q) } },
                                     label = { Text("Qty") },
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = vtTextFieldColors(),
                                     modifier = Modifier.weight(1f),
                                     singleLine = true
                                 )
@@ -332,6 +464,8 @@ private fun NewOrderDialog(
                                     row.unit,
                                     { u -> rows = rows.toMutableList().also { it[idx] = row.copy(unit = u) } },
                                     label = { Text("Unit") },
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = vtTextFieldColors(),
                                     modifier = Modifier.weight(1f),
                                     singleLine = true
                                 )
@@ -339,6 +473,8 @@ private fun NewOrderDialog(
                                     row.price,
                                     { p -> rows = rows.toMutableList().also { it[idx] = row.copy(price = p) } },
                                     label = { Text("Est. ₹") },
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = vtTextFieldColors(),
                                     modifier = Modifier.weight(1f),
                                     singleLine = true
                                 )
@@ -346,21 +482,22 @@ private fun NewOrderDialog(
                         }
                     }
                 }
-
-                OutlinedTextField(
-                    value = notes,
-                    onValueChange = { notes = it },
-                    label = { Text("Note") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                CameraOrGalleryPicker(
-                    vm = vm,
-                    selectedUri = photoUri,
-                    onUriSelected = { photoUri = it }
-                )
             }
-        },
-        confirmButton = {
+
+            OutlinedTextField(
+                value = notes,
+                onValueChange = { notes = it },
+                label = { Text("Order Note") },
+                shape = RoundedCornerShape(14.dp),
+                colors = vtTextFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            CameraOrGalleryPicker(
+                vm = vm,
+                selectedUri = photoUri,
+                onUriSelected = { photoUri = it }
+            )
+
             val validItems = rows.mapNotNull { r ->
                 val p = r.product
                 val q = r.qty.toDoubleOrNull()
@@ -370,15 +507,16 @@ private fun NewOrderDialog(
             }
             Button(
                 enabled = selectedVendor != null && (mode == "IMAGE_NOTE" || validItems.isNotEmpty()),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().height(50.dp),
                 onClick = {
                     selectedVendor?.let { v ->
                         onSave(mode, v, validItems, notes, photoUri)
                     }
                 }
-            ) { Text("Create") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
+            ) { Text("Create Order", fontWeight = FontWeight.Bold) }
+        }
+    }
 }
 
 @Composable
@@ -398,7 +536,7 @@ fun OrderDetailScreen(
     val order = orders.find { it.id == orderId }
     if (order == null) {
         Column(Modifier.fillMaxSize().padding(16.dp)) {
-            OutlinedButton(onClick = onBack) { Text("Back") }
+            OutlinedButton(onClick = onBack, shape = RoundedCornerShape(14.dp)) { Text("Back") }
             Spacer(Modifier.height(12.dp))
             Text("Order not found.")
         }
@@ -425,8 +563,8 @@ fun OrderDetailScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(VtColors.Canvas)
-            .padding(14.dp),
+            .background(VtColors.Canvas),
+        contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -438,15 +576,23 @@ fun OrderDetailScreen(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
                         Column {
-                            Text(order.orderNumber, fontWeight = FontWeight.Bold)
+                            Text(order.orderNumber, style = MaterialTheme.typography.titleMedium)
                             Text(
                                 "${order.orderDate.take(10)} · ${order.createdByName ?: "Staff"}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = VtColors.Slate500
                             )
+                            if (!order.expectedDate.isNullOrBlank()) {
+                                val isOverdue = order.status != "RECEIVED" && order.status != "CANCELLED" && order.expectedDate.take(10) < java.time.LocalDate.now().toString()
+                                Text(
+                                    if (isOverdue) "Overdue · Expected ${order.expectedDate.take(10)}" else "Expected ${order.expectedDate.take(10)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isOverdue) VtColors.Red700 else VtColors.Indigo700
+                                )
+                            }
                         }
                     }
                     OrderStatusPill(order.status)
@@ -473,6 +619,7 @@ fun OrderDetailScreen(
                                     )
                                 )
                             },
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -481,11 +628,14 @@ fun OrderDetailScreen(
                         }
                     }
                     if (canEditOrder && order.status != "RECEIVED" && order.status != "CANCELLED") {
-                        OutlinedButton(onClick = { vm.cancelOrder(order.id) }) { Text("Cancel") }
+                        OutlinedButton(onClick = { vm.cancelOrder(order.id) }, shape = RoundedCornerShape(14.dp)) {
+                            Text("Cancel")
+                        }
                     }
                     if (canEditOrder) {
                         OutlinedButton(
                             onClick = { vm.deleteOrder(order.id, onBack) },
+                            shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = VtColors.Red700)
                         ) {
                             Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -498,14 +648,15 @@ fun OrderDetailScreen(
         if (items.isNotEmpty()) {
             item {
                 VtCard {
-                    Text("ORDERED ITEMS (${items.size})", style = MaterialTheme.typography.titleMedium)
+                    Text("ORDERED ITEMS (${items.size})", style = MaterialTheme.typography.labelLarge, color = VtColors.Slate500)
                     Spacer(Modifier.height(8.dp))
                     items.forEach { item ->
                         val progress = if (item.orderedQty > 0) (item.receivedQty / item.orderedQty).toFloat().coerceIn(0f, 1f) else 0f
                         Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                             Row(
                                 Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 TextButton(onClick = { onOpenProduct(item.productId) }) {
                                     Text(item.productName, fontWeight = FontWeight.Bold)
@@ -518,9 +669,12 @@ fun OrderDetailScreen(
                             }
                             LinearProgressIndicator(
                                 progress = { progress },
-                                modifier = Modifier.fillMaxWidth().height(6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(CircleShape),
                                 color = VtColors.Emerald700,
-                                trackColor = VtColors.Canvas
+                                trackColor = VtColors.SurfaceAlt
                             )
                         }
                     }
@@ -530,19 +684,44 @@ fun OrderDetailScreen(
 
         if (canReceive) {
             item {
-                VtCard {
-                    Text("RECEIVE DELIVERY", style = MaterialTheme.typography.titleMedium, color = VtColors.Emerald700)
+                VtCard(borderColor = VtColors.Emerald700.copy(alpha = 0.28f)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("RECEIVE DELIVERY", style = MaterialTheme.typography.labelLarge, color = VtColors.Emerald700)
+                        if (items.isNotEmpty()) {
+                            TextButton(
+                                onClick = {
+                                    qtyMap = items.associate { item ->
+                                        val rem = (item.orderedQty - item.receivedQty).coerceAtLeast(0.0)
+                                        val txt = if (rem > 0.0) {
+                                            if (rem % 1.0 == 0.0) rem.toInt().toString() else rem.toString()
+                                        } else ""
+                                        item.id to txt
+                                    }
+                                    markComplete = true
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text("Fill Remaining", color = VtColors.Indigo700, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
                     items.forEach { item ->
                         Row(
                             Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             OutlinedTextField(
                                 value = qtyMap[item.id] ?: "",
                                 onValueChange = { qtyMap = qtyMap + (item.id to it) },
                                 label = { Text("${item.productName} Qty") },
+                                shape = RoundedCornerShape(14.dp),
+                                colors = vtTextFieldColors(),
                                 modifier = Modifier.weight(1f),
                                 singleLine = true
                             )
@@ -550,6 +729,8 @@ fun OrderDetailScreen(
                                 value = priceMap[item.id] ?: "",
                                 onValueChange = { priceMap = priceMap + (item.id to it) },
                                 label = { Text("Unit ₹") },
+                                shape = RoundedCornerShape(14.dp),
+                                colors = vtTextFieldColors(),
                                 modifier = Modifier.width(105.dp),
                                 singleLine = true
                             )
@@ -560,6 +741,8 @@ fun OrderDetailScreen(
                         value = receiveNotes,
                         onValueChange = { receiveNotes = it },
                         label = { Text("Receiving Note") },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = vtTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -571,7 +754,7 @@ fun OrderDetailScreen(
                         selectedUri = receiptPhotoUri,
                         onUriSelected = { receiptPhotoUri = it }
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     Button(
                         onClick = {
                             val reqItems = items.mapNotNull { item ->
@@ -584,17 +767,18 @@ fun OrderDetailScreen(
                             receiveNotes = ""
                             receiptPhotoUri = null
                         },
+                        shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = VtColors.Emerald700),
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("CONFIRM RECEIPT") }
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) { Text("Confirm Receipt", fontWeight = FontWeight.Bold) }
                 }
             }
         }
 
         item {
             VtCard {
-                Text("HANDWRITTEN ORDER PHOTOS (${attachments.size})", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(8.dp))
+                Text("HANDWRITTEN ORDER PHOTOS (${attachments.size})", style = MaterialTheme.typography.labelLarge, color = VtColors.Slate500)
+                Spacer(Modifier.height(10.dp))
                 attachments.forEach { att ->
                     AuthNetworkImage(
                         model = vm.attachmentModel(att),
@@ -602,8 +786,8 @@ fun OrderDetailScreen(
                         contentDescription = att.originalName,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(200.dp)
-                            .padding(bottom = 8.dp)
+                            .height(210.dp)
+                            .padding(bottom = 10.dp)
                     )
                 }
                 if (canEditOrder) {
@@ -625,17 +809,20 @@ fun OrderDetailScreen(
         if (canEditOrder) {
             item {
                 VtCard {
-                    Text("ORDER NOTE", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(6.dp))
+                    Text("ORDER NOTE", style = MaterialTheme.typography.labelLarge, color = VtColors.Slate500)
+                    Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = notes,
                         onValueChange = { notes = it },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = vtTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     Button(
                         onClick = { vm.updateOrderNotes(order.id, notes) },
-                        modifier = Modifier.fillMaxWidth()
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(46.dp)
                     ) { Text("Update Note") }
                 }
             }
@@ -656,6 +843,8 @@ fun CatalogScreen(
 
     var tab by remember { mutableStateOf(0) } // 0 = Vendors, 1 = Products
     var search by remember { mutableStateOf("") }
+    var letterFilter by remember { mutableStateOf<Char?>(null) }
+    var showQuickAdd by remember { mutableStateOf(false) }
     var newVendorName by remember { mutableStateOf("") }
     var newVendorPhone by remember { mutableStateOf("") }
     var newProductName by remember { mutableStateOf("") }
@@ -666,89 +855,224 @@ fun CatalogScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(VtColors.Canvas)
-            .padding(14.dp)
+            .padding(horizontal = 16.dp)
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Vendors (${vendors.size})") })
-            FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("Products (${products.size})") })
+        Spacer(Modifier.height(12.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = tab == 0,
+                    onClick = { tab = 0; showQuickAdd = false },
+                    shape = CircleShape,
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = VtColors.Indigo50,
+                        selectedLabelColor = VtColors.Indigo700
+                    ),
+                    label = { Text("Vendors (${vendors.size})") }
+                )
+                FilterChip(
+                    selected = tab == 1,
+                    onClick = { tab = 1; showQuickAdd = false },
+                    shape = CircleShape,
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = VtColors.Indigo50,
+                        selectedLabelColor = VtColors.Indigo700
+                    ),
+                    label = { Text("Items (${products.size})") }
+                )
+            }
+            if (user.isAdmin || user.canManageCatalog) {
+                FilledTonalButton(
+                    onClick = { showQuickAdd = !showQuickAdd },
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (tab == 0) "Vendor" else "Item")
+                }
+            }
         }
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = search,
-            onValueChange = { search = it },
-            placeholder = { Text(if (tab == 0) "Search vendors..." else "Search products or brands...") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true
+        VtSearchBar(
+            query = search,
+            onQueryChange = { search = it },
+            placeholder = if (tab == 0) "Search vendors A–Z..." else "Search items, brands, SKU..."
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
 
         if (tab == 0) {
-            if (user.isAdmin || user.canManageCatalog) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(newVendorName, { newVendorName = it }, label = { Text("Vendor") }, modifier = Modifier.weight(1f), singleLine = true)
-                    OutlinedTextField(newVendorPhone, { newVendorPhone = it }, label = { Text("Phone") }, modifier = Modifier.width(110.dp), singleLine = true)
-                    Button(onClick = {
-                        if (newVendorName.isNotBlank()) {
-                            scope.launch {
-                                vm.addVendorImmediate(newVendorName, newVendorPhone)
-                                newVendorName = ""
-                                newVendorPhone = ""
+            AnimatedVisibility(visible = showQuickAdd && (user.isAdmin || user.canManageCatalog)) {
+                VtCard(modifier = Modifier.padding(bottom = 10.dp)) {
+                    Text("Add New Vendor", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(newVendorName, { newVendorName = it }, label = { Text("Vendor Name *") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.weight(1f), singleLine = true)
+                        OutlinedTextField(newVendorPhone, { newVendorPhone = it }, label = { Text("Phone") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.width(120.dp), singleLine = true)
+                    }
+                    if (newVendorName.isNotBlank() && vendors.any { it.name.equals(newVendorName.trim(), ignoreCase = true) }) {
+                        Spacer(Modifier.height(4.dp))
+                        Text("Note: Vendor with same name already exists.", style = MaterialTheme.typography.bodySmall, color = VtColors.Amber700)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            if (newVendorName.isNotBlank()) {
+                                scope.launch {
+                                    vm.addVendorImmediate(newVendorName, newVendorPhone)
+                                    newVendorName = ""
+                                    newVendorPhone = ""
+                                    showQuickAdd = false
+                                }
                             }
                         }
-                    }) { Text("Add") }
+                    ) { Text("Save Vendor") }
                 }
-                Spacer(Modifier.height(8.dp))
             }
-            val filteredVendors = vendors.filter { search.isBlank() || it.name.contains(search, ignoreCase = true) }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(filteredVendors, key = { it.id }) { v ->
-                    VtCard(onClick = { onOpenVendor(v.id) }) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(v.name, fontWeight = FontWeight.Bold)
-                                v.phone?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = VtColors.Slate500) }
+            val letters = remember(vendors) {
+                vendors.mapNotNull { it.name.trim().firstOrNull()?.uppercaseChar() }
+                    .distinct()
+                    .sorted()
+            }
+            if (letters.size > 1) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(bottom = 8.dp)
+                ) {
+                    item {
+                        FilterChip(
+                            selected = letterFilter == null,
+                            onClick = { letterFilter = null },
+                            shape = CircleShape,
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = VtColors.Indigo700,
+                                selectedLabelColor = Color.White
+                            ),
+                            label = { Text("All") }
+                        )
+                    }
+                    items(letters) { ch ->
+                        FilterChip(
+                            selected = letterFilter == ch,
+                            onClick = { letterFilter = if (letterFilter == ch) null else ch },
+                            shape = CircleShape,
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = VtColors.Indigo700,
+                                selectedLabelColor = Color.White
+                            ),
+                            label = { Text(ch.toString()) }
+                        )
+                    }
+                }
+            }
+            val normalizedQuery = search.trim().removePrefix("#").trim()
+            val filteredVendors = vendors.filter { v ->
+                val matchesLetter = letterFilter == null || v.name.trim().firstOrNull()?.uppercaseChar() == letterFilter
+                val matchesSearch = normalizedQuery.isBlank() ||
+                    v.name.contains(normalizedQuery, ignoreCase = true) ||
+                    (v.phone ?: "").contains(normalizedQuery, ignoreCase = true)
+                matchesLetter && matchesSearch
+            }
+            if (filteredVendors.isEmpty()) {
+                EmptyStateCard("No Vendors Found", "Add a new vendor using the button above.")
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 20.dp)
+                ) {
+                    items(filteredVendors, key = { it.id }) { v ->
+                        VtCard(onClick = { onOpenVendor(v.id) }) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    MonogramBadge(v.name)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column {
+                                        Text(v.name, style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            v.phone ?: v.address ?: "Tap for vendor purchases & orders",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = VtColors.Slate500
+                                        )
+                                    }
+                                }
+                                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = VtColors.Slate500)
                             }
-                            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = VtColors.Slate500)
                         }
                     }
                 }
             }
         } else {
-            if (user.isAdmin || user.canManageCatalog) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(newProductName, { newProductName = it }, label = { Text("Product") }, modifier = Modifier.weight(1f), singleLine = true)
-                    OutlinedTextField(newBrandName, { newBrandName = it }, label = { Text("Brand") }, modifier = Modifier.width(95.dp), singleLine = true)
-                    OutlinedTextField(newProductUnit, { newProductUnit = it }, label = { Text("Unit") }, modifier = Modifier.width(68.dp), singleLine = true)
-                    Button(onClick = {
-                        if (newProductName.isNotBlank()) {
-                            scope.launch {
-                                vm.addProductImmediate(newProductName, newProductUnit, newBrandName)
-                                newProductName = ""
-                                newBrandName = ""
+            AnimatedVisibility(visible = showQuickAdd && (user.isAdmin || user.canManageCatalog)) {
+                VtCard(modifier = Modifier.padding(bottom = 10.dp)) {
+                    Text("Add New Item", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(newProductName, { newProductName = it }, label = { Text("Item Name *") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    if (newProductName.isNotBlank() && products.any { it.name.equals(newProductName.trim(), ignoreCase = true) }) {
+                        Spacer(Modifier.height(4.dp))
+                        Text("Note: Item with same name already exists.", style = MaterialTheme.typography.bodySmall, color = VtColors.Amber700)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(newBrandName, { newBrandName = it }, label = { Text("Brand") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.weight(1f), singleLine = true)
+                        OutlinedTextField(newProductUnit, { newProductUnit = it }, label = { Text("Unit") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.width(96.dp), singleLine = true)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            if (newProductName.isNotBlank()) {
+                                scope.launch {
+                                    vm.addProductImmediate(newProductName, newProductUnit, newBrandName)
+                                    newProductName = ""
+                                    newBrandName = ""
+                                    showQuickAdd = false
+                                }
                             }
                         }
-                    }) { Text("Add") }
+                    ) { Text("Save Item") }
                 }
-                Spacer(Modifier.height(8.dp))
             }
+            val normalizedProductQuery = search.trim().removePrefix("#").trim()
             val filteredProducts = products.filter {
-                search.isBlank() || it.name.contains(search, ignoreCase = true) || (it.brandName ?: "").contains(search, ignoreCase = true)
+                normalizedProductQuery.isBlank() ||
+                    it.name.contains(normalizedProductQuery, ignoreCase = true) ||
+                    (it.brandName ?: "").contains(normalizedProductQuery, ignoreCase = true) ||
+                    (it.sku ?: "").contains(normalizedProductQuery, ignoreCase = true)
             }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(filteredProducts, key = { it.id }) { p ->
-                    VtCard(onClick = { onOpenProduct(p.id) }) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(p.name, fontWeight = FontWeight.Bold)
-                                Text("${p.brandName ?: "No Brand"} · Unit: ${p.unit}", style = MaterialTheme.typography.bodySmall, color = VtColors.Slate500)
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    p.latestPrice?.let { "₹%.2f".format(it) } ?: "-",
-                                    fontWeight = FontWeight.Bold,
-                                    color = VtColors.Indigo700
-                                )
-                                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = VtColors.Slate500)
+            if (filteredProducts.isEmpty()) {
+                EmptyStateCard("No Items Found", "Add a new item using the button above.")
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 20.dp)
+                ) {
+                    items(filteredProducts, key = { it.id }) { p ->
+                        VtCard(onClick = { onOpenProduct(p.id) }) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    MonogramBadge(p.name)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column {
+                                        Text(p.name, style = MaterialTheme.typography.titleMedium)
+                                        Text("${p.brandName ?: "Standard"} · ${p.unit}", style = MaterialTheme.typography.bodySmall, color = VtColors.Slate500)
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        p.latestPrice?.let { "₹%.2f".format(it) } ?: "-",
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = VtColors.Emerald700
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = VtColors.Slate500)
+                                }
                             }
                         }
                     }
@@ -783,29 +1107,36 @@ fun VendorDetailScreen(
     var notes by remember(vendor.id) { mutableStateOf(vendor.notes ?: "") }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().background(VtColors.Canvas).padding(14.dp),
+        modifier = Modifier.fillMaxSize().background(VtColors.Canvas),
+        contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
             VtCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Back") }
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+                    MonogramBadge(vendor.name, size = 48.dp)
+                    Spacer(Modifier.width(12.dp))
                     Column {
-                        Text(vendor.name, fontWeight = FontWeight.Bold)
+                        Text(vendor.name, style = MaterialTheme.typography.titleLarge)
                         Text("${purchases.size} purchases · ${orders.size} orders", style = MaterialTheme.typography.bodySmall, color = VtColors.Slate500)
                     }
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (user.isAdmin || user.canCreatePurchase) {
-                        Button(onClick = { onNewPurchase(PurchaseDraftUi(vendorId = vendor.id)) }, modifier = Modifier.weight(1f)) {
+                        Button(
+                            onClick = { onNewPurchase(PurchaseDraftUi(vendorId = vendor.id)) },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Text("+ Purchase")
                         }
                     }
                     if (user.isAdmin || user.canCreateOrder) {
-                        Button(
+                        FilledTonalButton(
                             onClick = { onNewOrder(OrderDraftUi(vendorId = vendor.id)) },
-                            colors = ButtonDefaults.buttonColors(containerColor = VtColors.Emerald700),
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f)
                         ) { Text("+ Order") }
                     }
@@ -816,37 +1147,40 @@ fun VendorDetailScreen(
         if (canManage) {
             item {
                 VtCard {
-                    Text("VENDOR DETAILS", style = MaterialTheme.typography.titleMedium)
+                    Text("VENDOR DETAILS", style = MaterialTheme.typography.labelLarge, color = VtColors.Slate500)
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(name, { name = it }, label = { Text("Name") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(phone, { phone = it }, label = { Text("Phone") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(gst, { gst = it }, label = { Text("GST #") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(address, { address = it }, label = { Text("Address") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(name, { name = it }, label = { Text("Name") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(phone, { phone = it }, label = { Text("Phone") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(gst, { gst = it }, label = { Text("GST #") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(address, { address = it }, label = { Text("Address") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.fillMaxWidth())
+                    }
+                    Spacer(Modifier.height(10.dp))
                     Button(
                         onClick = { vm.updateVendor(vendor.id, name, phone, gst, address, notes) },
-                        modifier = Modifier.fillMaxWidth()
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(46.dp)
                     ) { Text("Save Vendor") }
                 }
             }
         }
 
-        item { Text("RECENT PURCHASES (${purchases.size})", style = MaterialTheme.typography.titleMedium) }
+        item { Text("RECENT PURCHASES (${purchases.size})", style = MaterialTheme.typography.labelLarge, color = VtColors.Slate500) }
         items(purchases.take(15), key = { it.id }) { p ->
             VtCard(onClick = { onOpenPurchase(p.id) }) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(p.productName ?: "[Photo/Note]", fontWeight = FontWeight.SemiBold)
-                    Text(p.unitPrice?.let { "₹%.2f".format(it) } ?: "-", fontWeight = FontWeight.Bold, color = VtColors.Indigo700)
+                    Text(p.unitPrice?.let { "₹%.2f".format(it) } ?: "-", fontWeight = FontWeight.Bold, color = VtColors.Emerald700)
                 }
                 Text(p.purchaseDate.take(10), style = MaterialTheme.typography.bodySmall, color = VtColors.Slate500)
             }
         }
 
-        item { Text("RECENT ORDERS (${orders.size})", style = MaterialTheme.typography.titleMedium) }
+        item { Text("RECENT ORDERS (${orders.size})", style = MaterialTheme.typography.labelLarge, color = VtColors.Slate500) }
         items(orders.take(15), key = { it.id }) { o ->
             VtCard(onClick = { onOpenOrder(o.id) }) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(o.orderNumber, fontWeight = FontWeight.SemiBold)
                     OrderStatusPill(o.status)
                 }
@@ -884,24 +1218,28 @@ fun ProductDetailScreen(
     var notes by remember(product.id) { mutableStateOf(product.notes ?: "") }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().background(VtColors.Canvas).padding(14.dp),
+        modifier = Modifier.fillMaxSize().background(VtColors.Canvas),
+        contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
             VtCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Back") }
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
                     Column(Modifier.weight(1f)) {
-                        Text(product.name, fontWeight = FontWeight.Bold)
-                        Text("${product.brandName ?: "No Brand"} · Unit: ${product.unit}", style = MaterialTheme.typography.bodySmall, color = VtColors.Slate500)
+                        Text(product.name, style = MaterialTheme.typography.titleLarge)
+                        Text("${product.brandName ?: "Standard"} · Unit: ${product.unit}", style = MaterialTheme.typography.bodySmall, color = VtColors.Slate500)
                     }
-                    Text(
-                        product.latestPrice?.let { "₹%.2f".format(it) } ?: "-",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = VtColors.Indigo700
-                    )
+                    Surface(color = VtColors.Emerald50, shape = RoundedCornerShape(14.dp)) {
+                        Text(
+                            product.latestPrice?.let { "₹%.2f".format(it) } ?: "-",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = VtColors.Emerald700,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (user.isAdmin || user.canCreatePurchase) {
                         Button(
@@ -915,11 +1253,12 @@ fun ProductDetailScreen(
                                     )
                                 )
                             },
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f)
                         ) { Text("+ Purchase") }
                     }
                     if (user.isAdmin || user.canCreateOrder) {
-                        Button(
+                        FilledTonalButton(
                             onClick = {
                                 onNewOrder(
                                     OrderDraftUi(
@@ -930,7 +1269,7 @@ fun ProductDetailScreen(
                                     )
                                 )
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = VtColors.Emerald700),
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f)
                         ) { Text("+ Order") }
                     }
@@ -939,18 +1278,24 @@ fun ProductDetailScreen(
         }
 
         if (comparison.isNotEmpty()) {
-            item { Text("VENDOR PRICE COMPARISON", style = MaterialTheme.typography.titleMedium) }
+            item { Text("VENDOR PRICE COMPARISON", style = MaterialTheme.typography.labelLarge, color = VtColors.Slate500) }
             items(comparison, key = { it.vendorId }) { c ->
-                VtCard(onClick = { onOpenVendor(c.vendorId) }) {
+                val isBest = comparison.firstOrNull()?.vendorId == c.vendorId
+                VtCard(
+                    onClick = { onOpenVendor(c.vendorId) },
+                    containerColor = if (isBest) VtColors.Emerald50.copy(alpha = 0.45f) else VtColors.Surface,
+                    borderColor = if (isBest) VtColors.Emerald700.copy(alpha = 0.35f) else VtColors.Border
+                ) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column {
-                            Text(c.vendorName, fontWeight = FontWeight.Bold)
+                        Column(Modifier.weight(1f)) {
+                            Text(c.vendorName, style = MaterialTheme.typography.titleMedium)
                             Text("Lowest ever: ₹%.2f · ${c.purchaseCount} entries".format(c.lowestPrice), style = MaterialTheme.typography.bodySmall, color = VtColors.Slate500)
                         }
                         Column(horizontalAlignment = Alignment.End) {
-                            Text("₹%.2f".format(c.latestPrice), fontWeight = FontWeight.Bold, color = VtColors.Indigo700)
-                            if (comparison.firstOrNull()?.vendorId == c.vendorId) {
-                                StatusPill("Best Rate", VtColors.Emerald700, VtColors.Emerald50, VtColors.Emerald700.copy(alpha = 0.4f))
+                            Text("₹%.2f".format(c.latestPrice), fontWeight = FontWeight.ExtraBold, color = VtColors.Emerald700)
+                            if (isBest) {
+                                Spacer(Modifier.height(4.dp))
+                                StatusPill("Best Rate", VtColors.Emerald700, VtColors.Emerald50)
                             }
                         }
                     }
@@ -961,36 +1306,73 @@ fun ProductDetailScreen(
         if (canManage) {
             item {
                 VtCard {
-                    Text("ITEM DETAILS", style = MaterialTheme.typography.titleMedium)
+                    Text("ITEM DETAILS", style = MaterialTheme.typography.labelLarge, color = VtColors.Slate500)
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(name, { name = it }, label = { Text("Item Name") }, modifier = Modifier.fillMaxWidth())
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedTextField(brandName, { brandName = it }, label = { Text("Brand") }, modifier = Modifier.weight(1f))
-                        OutlinedTextField(unit, { unit = it }, label = { Text("Unit") }, modifier = Modifier.width(90.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(name, { name = it }, label = { Text("Item Name") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.fillMaxWidth())
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(brandName, { brandName = it }, label = { Text("Brand") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.weight(1f))
+                            OutlinedTextField(unit, { unit = it }, label = { Text("Unit") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.width(96.dp))
+                        }
+                        OutlinedTextField(sku, { sku = it }, label = { Text("SKU") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.fillMaxWidth())
                     }
-                    OutlinedTextField(sku, { sku = it }, label = { Text("SKU") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     Button(
                         onClick = { vm.updateProduct(product.id, name, unit, brandName, sku, notes) },
-                        modifier = Modifier.fillMaxWidth()
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(46.dp)
                     ) { Text("Save Item") }
                 }
             }
         }
 
-        item { Text("PRICE HISTORY (${history.size})", style = MaterialTheme.typography.titleMedium) }
+        val priceList = history.mapNotNull { it.unitPrice }.filter { it > 0.0 }
+        if (priceList.isNotEmpty()) {
+            val minRate = priceList.minOrNull() ?: 0.0
+            val avgRate = priceList.average()
+            val maxRate = priceList.maxOrNull() ?: 0.0
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    VtCard(modifier = Modifier.weight(1f), containerColor = VtColors.Emerald50, borderColor = VtColors.Emerald700.copy(alpha = 0.25f)) {
+                        Text("LOWEST", style = MaterialTheme.typography.labelSmall, color = VtColors.Emerald700)
+                        Text("₹%.2f".format(minRate), style = MaterialTheme.typography.titleMedium, color = VtColors.Emerald700, fontWeight = FontWeight.ExtraBold)
+                    }
+                    VtCard(modifier = Modifier.weight(1f), containerColor = VtColors.Indigo50, borderColor = VtColors.Indigo700.copy(alpha = 0.25f)) {
+                        Text("AVG RATE", style = MaterialTheme.typography.labelSmall, color = VtColors.Indigo700)
+                        Text("₹%.2f".format(avgRate), style = MaterialTheme.typography.titleMedium, color = VtColors.Indigo700, fontWeight = FontWeight.ExtraBold)
+                    }
+                    VtCard(modifier = Modifier.weight(1f), containerColor = VtColors.Amber50, borderColor = VtColors.Amber700.copy(alpha = 0.25f)) {
+                        Text("HIGHEST", style = MaterialTheme.typography.labelSmall, color = VtColors.Amber700)
+                        Text("₹%.2f".format(maxRate), style = MaterialTheme.typography.titleMedium, color = VtColors.Amber700, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
+        }
+
+        item { Text("PRICE HISTORY (${history.size})", style = MaterialTheme.typography.labelLarge, color = VtColors.Slate500) }
         items(history, key = { it.id }) { p ->
+            val isEnquiry = p.recordType == "ENQUIRY"
             VtCard(onClick = { onOpenPurchase(p.id) }) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
                         Text(p.vendorName ?: "Unknown Vendor", fontWeight = FontWeight.SemiBold)
-                        Text(p.purchaseDate.take(10), style = MaterialTheme.typography.bodySmall, color = VtColors.Slate500)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(p.purchaseDate.take(10), style = MaterialTheme.typography.bodySmall, color = VtColors.Slate500)
+                            StatusPill(
+                                text = if (isEnquiry) "Enquiry" else "Purchase",
+                                fg = if (isEnquiry) VtColors.Amber700 else VtColors.Indigo700,
+                                bg = if (isEnquiry) VtColors.Amber50 else VtColors.Indigo50
+                            )
+                            if (!p.billNumber.isNullOrBlank()) {
+                                Text("#${p.billNumber}", style = MaterialTheme.typography.labelSmall, color = VtColors.Slate500)
+                            }
+                        }
                     }
                     Text(
                         p.unitPrice?.let { "₹%.2f / %s".format(it, p.unit ?: product.unit) } ?: "-",
                         fontWeight = FontWeight.Bold,
-                        color = VtColors.Indigo700
+                        color = VtColors.Emerald700
                     )
                 }
             }

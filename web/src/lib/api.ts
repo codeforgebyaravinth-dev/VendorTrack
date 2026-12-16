@@ -1,5 +1,19 @@
-const API_URL =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1';
+const ENV_API_URL = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
+
+function resolveApiUrl(): string {
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    if (
+      ENV_API_URL === 'auto' ||
+      (ENV_API_URL.includes('localhost') && host !== 'localhost' && host !== '127.0.0.1')
+    ) {
+      return '/api/v1';
+    }
+  }
+  return ENV_API_URL;
+}
+
+const API_URL = resolveApiUrl();
 
 const ACCESS_KEY = 'vt_access_token';
 const REFRESH_KEY = 'vt_refresh_token';

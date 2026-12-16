@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { CreateVendorDto, UpdateVendorDto } from './dto/vendor.dto';
@@ -14,18 +18,29 @@ export class VendorsService {
    * Always returns vendors sorted alphabetically (case-insensitive) per client requirement.
    */
   async findAll(search?: string, activeOnly = false) {
+    const cleanSearch = (search || '').trim().replace(/^#+/, '').trim();
     const vendors = await this.prisma.vendor.findMany({
       where: {
         deletedAt: null,
         ...(activeOnly ? { isActive: true } : {}),
-        ...(search?.trim()
+        ...(cleanSearch
           ? {
               OR: [
-                { name: { contains: search.trim(), mode: 'insensitive' } },
-                { phone: { contains: search.trim(), mode: 'insensitive' } },
+                { name: { contains: cleanSearch, mode: 'insensitive' } },
+                { phone: { contains: cleanSearch, mode: 'insensitive' } },
+                { address: { contains: cleanSearch, mode: 'insensitive' } },
+                { gstNumber: { contains: cleanSearch, mode: 'insensitive' } },
               ],
             }
           : {}),
+      },
+      include: {
+        _count: {
+          select: {
+            purchases: { where: { deletedAt: null } },
+            orders: { where: { deletedAt: null } },
+          },
+        },
       },
       orderBy: { name: 'asc' },
     });
@@ -58,7 +73,7 @@ export class VendorsService {
         purchases: {
           where: { deletedAt: null },
           orderBy: [{ purchaseDate: 'desc' }, { createdAt: 'desc' }],
-          take: 30,
+          take: 50,
           include: {
             product: {
               select: {
@@ -73,7 +88,7 @@ export class VendorsService {
         orders: {
           where: { deletedAt: null },
           orderBy: [{ orderDate: 'desc' }, { createdAt: 'desc' }],
-          take: 20,
+          take: 25,
           include: {
             items: {
               include: {
@@ -87,13 +102,69 @@ export class VendorsService {
     if (!vendor) {
       throw new NotFoundException('Vendor not found');
     }
-    return vendor;
+
+    const itemStatsMap = new Map<
+      string,
+      {
+        productId: string;
+        productName: string;
+        unit: string;
+        latestPrice: number;
+        lowestPrice: number;
+        lastDate: Date;
+        purchaseCount: number;
+      }
+    >();
+
+    for (const p of vendor.purchases) {
+      if (!p.product || p.unitPrice === null) continue;
+      const price = Number(p.unitPrice);
+      const existing = itemStatsMap.get(p.product.id);
+      if (!existing) {
+        itemStatsMap.set(p.product.id, {
+          productId: p.product.id,
+          productName: p.product.name,
+          unit: p.unit || p.product.unit,
+          latestPrice: price,
+          lowestPrice: price,
+          lastDate: p.purchaseDate,
+          purchaseCount: 1,
+        });
+      } else {
+        existing.purchaseCount += 1;
+        if (price < existing.lowestPrice) existing.lowestPrice = price;
+      }
+    }
+
+    const suppliedItems = Array.from(itemStatsMap.values()).sort((a, b) =>
+      a.productName.localeCompare(b.productName, undefined, {
+        sensitivity: 'base',
+      }),
+    );
+
+    return {
+      ...vendor,
+      suppliedItems,
+    };
   }
 
   async create(dto: CreateVendorDto) {
+    const trimmedName = dto.name.trim();
+    const existing = await this.prisma.vendor.findFirst({
+      where: {
+        deletedAt: null,
+        name: { equals: trimmedName, mode: 'insensitive' },
+      },
+    });
+    if (existing) {
+      throw new BadRequestException(
+        `Vendor "${existing.name}" already exists`,
+      );
+    }
+
     const vendor = await this.prisma.vendor.create({
       data: {
-        name: dto.name.trim(),
+        name: trimmedName,
         phone: dto.phone?.trim() || null,
         email: dto.email?.trim() || null,
         address: dto.address?.trim() || null,
@@ -110,6 +181,22 @@ export class VendorsService {
 
   async update(id: string, dto: UpdateVendorDto) {
     await this.findOne(id);
+    if (dto.name !== undefined) {
+      const trimmedName = dto.name.trim();
+      const dup = await this.prisma.vendor.findFirst({
+        where: {
+          id: { not: id },
+          deletedAt: null,
+          name: { equals: trimmedName, mode: 'insensitive' },
+        },
+      });
+      if (dup) {
+        throw new BadRequestException(
+          `Another vendor named "${dup.name}" already exists`,
+        );
+      }
+    }
+
     const updated = await this.prisma.vendor.update({
       where: { id },
       data: {

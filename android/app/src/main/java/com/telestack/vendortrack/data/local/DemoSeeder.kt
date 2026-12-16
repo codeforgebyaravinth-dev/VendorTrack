@@ -176,27 +176,27 @@ object DemoSeeder {
             db.productDao().upsertAll(products)
 
             val purchases = listOf(
-                PurchaseEntity("pur-01", "ITEM_WISE", "v-03", "Bharat Cement & Hardware", "p-07", "Cement 50kg Bag", "UltraTech", 50.0, "bag", 385.0, 19250.0, "2026-12-10", "Morning godown delivery", "Puneet Admin (Demo)", 0, null, false, null, ts),
-                PurchaseEntity("pur-02", "ITEM_WISE", "v-02", "Alpha Building Supplies", "p-07", "Cement 50kg Bag", "UltraTech", 20.0, "bag", 392.0, 7840.0, "2026-12-04", "Emergency site stock", "Rahul Sharma", 0, null, false, null, ts),
-                PurchaseEntity("pur-03", "ITEM_WISE", "v-14", "Sonu Dry Fruits & Spices", "p-05", "Badam Giri Pashori (Chotti)", "Tohfa", 25.0, "kg", 1035.0, 25875.0, "2026-07-18", "[KARYANA] Latest rate", "Puneet Admin (Demo)", 0, null, false, null, ts),
-                PurchaseEntity("pur-04", "ITEM_WISE", "v-13", "Shree Ram Enterprises", "p-05", "Badam Giri Pashori (Chotti)", "Tohfa", 30.0, "kg", 1010.0, 30300.0, "2026-05-15", "[KARYANA] May lot", "Deepak Gupta", 0, null, false, null, ts),
-                PurchaseEntity("pur-05", "ITEM_WISE", "v-04", "Delhi Dry Fruits Co.", "p-05", "Badam Giri Pashori (Chotti)", "Tohfa", 15.0, "kg", 1050.0, 15750.0, "2026-04-10", "Sample carton", "Deepak Gupta", 0, null, false, null, ts),
-                PurchaseEntity("pur-06", "ITEM_WISE", "v-10", "Manu Sareen Distributors", "p-01", "Ajanta Colour 10 gms", "Ajanta", 40.0, "box", 100.0, 4000.0, "2026-12-05", "[MANEARI] 100/- per box", "Rahul Sharma", 0, null, false, null, ts),
-                PurchaseEntity("pur-07", "ITEM_WISE", "v-14", "Sonu Dry Fruits & Spices", "p-03", "Akhrot Giri", "Chille", 10.0, "kg", 1380.0, 13800.0, "2026-06-30", "[KARYANA]", "Puneet Admin (Demo)", 0, null, false, null, ts),
-                PurchaseEntity("pur-08", "ITEM_WISE", "v-13", "Shree Ram Enterprises", "p-08", "Elachi Chotti", "Aladin", 5.0, "kg", 3750.0, 18750.0, "2026-06-20", "[KARYANA]", "Amit Verma", 0, null, false, null, ts),
-                PurchaseEntity("pur-09", "ITEM_WISE", "v-08", "M R Tandon & Sons", "p-14", "Kesar (Pure)", null, 20.0, "gm", 165.0, 3300.0, "2026-12-08", "165/- 1gm +2% CD", "Puneet Admin (Demo)", 0, null, false, null, ts),
-                PurchaseEntity("pur-10", "ITEM_WISE", "v-14", "Sonu Dry Fruits & Spices", "p-12", "Jeera", null, 50.0, "kg", 255.0, 12750.0, "2026-06-30", "[KARYANA]", "Rahul Sharma", 0, null, false, null, ts),
-                PurchaseEntity("pur-11", "ITEM_WISE", "v-13", "Shree Ram Enterprises", "p-13", "Kaju 4 Piece", null, 20.0, "kg", 750.0, 15000.0, "2026-06-20", "[KARYANA]", "Deepak Gupta", 0, null, false, null, ts),
-                PurchaseEntity("pur-12", "ITEM_WISE", "v-02", "Alpha Building Supplies", "p-16", "TMT Steel Bar 12mm", "Tata Tiscon", 100.0, "pcs", 640.0, 64000.0, "2026-12-09", "Site batch", "Amit Verma", 0, null, false, null, ts),
-                PurchaseEntity("pur-13", "IMAGE_NOTE", "v-09", "Manish Kirana Mart", null, null, null, null, null, null, null, "2026-12-09", "Quick counter bill slip: Phool Makhana 870/-, Anardana 390/-", "Rahul Sharma", 0, null, false, null, ts)
+                PurchaseEntity("pur-01", "ITEM_WISE", "PURCHASE", "INV-401", "v-03", "Bharat Cement & Hardware", "p-07", "Cement 50kg Bag", "UltraTech", 50.0, "bag", 385.0, 19250.0, "2026-12-10", "Morning godown delivery", "Puneet Admin (Demo)", 0, null, false, null, ts),
+                PurchaseEntity("pur-02", "ITEM_WISE", "PURCHASE", "INV-398", "v-02", "Alpha Building Supplies", "p-07", "Cement 50kg Bag", "UltraTech", 20.0, "bag", 392.0, 7840.0, "2026-12-04", "Emergency site stock", "Rahul Sharma", 0, null, false, null, ts),
+                PurchaseEntity("pur-03", "ITEM_WISE", "ENQUIRY", null, "v-14", "Sonu Dry Fruits & Spices", "p-05", "Badam Giri Pashori (Chotti)", "Tohfa", 25.0, "kg", 1035.0, 25875.0, "2026-07-18", "[KARYANA] Enquiry rate", "Puneet Admin (Demo)", 0, null, false, null, ts),
+                PurchaseEntity("pur-04", "ITEM_WISE", "PURCHASE", "INV-382", "v-13", "Shree Ram Enterprises", "p-05", "Badam Giri Pashori (Chotti)", "Tohfa", 30.0, "kg", 1010.0, 30300.0, "2026-05-15", "[KARYANA] May lot", "Deepak Gupta", 0, null, false, null, ts),
+                PurchaseEntity("pur-05", "ITEM_WISE", "ENQUIRY", null, "v-04", "Delhi Dry Fruits Co.", "p-05", "Badam Giri Pashori (Chotti)", "Tohfa", 15.0, "kg", 1050.0, 15750.0, "2026-04-10", "Rate quote", "Deepak Gupta", 0, null, false, null, ts),
+                PurchaseEntity("pur-06", "ITEM_WISE", "PURCHASE", "INV-405", "v-10", "Manu Sareen Distributors", "p-01", "Ajanta Colour 10 gms", "Ajanta", 40.0, "box", 100.0, 4000.0, "2026-12-05", "[MANEARI] 100/- per box", "Rahul Sharma", 0, null, false, null, ts),
+                PurchaseEntity("pur-07", "ITEM_WISE", "PURCHASE", "INV-406", "v-14", "Sonu Dry Fruits & Spices", "p-03", "Akhrot Giri", "Chille", 10.0, "kg", 1380.0, 13800.0, "2026-06-30", "[KARYANA]", "Puneet Admin (Demo)", 0, null, false, null, ts),
+                PurchaseEntity("pur-08", "ITEM_WISE", "PURCHASE", "INV-407", "v-13", "Shree Ram Enterprises", "p-08", "Elachi Chotti", "Aladin", 5.0, "kg", 3750.0, 18750.0, "2026-06-20", "[KARYANA]", "Amit Verma", 0, null, false, null, ts),
+                PurchaseEntity("pur-09", "ITEM_WISE", "ENQUIRY", null, "v-08", "M R Tandon & Sons", "p-14", "Kesar (Pure)", null, 20.0, "gm", 165.0, 3300.0, "2026-12-08", "165/- 1gm +2% CD", "Puneet Admin (Demo)", 0, null, false, null, ts),
+                PurchaseEntity("pur-10", "ITEM_WISE", "PURCHASE", "INV-409", "v-14", "Sonu Dry Fruits & Spices", "p-12", "Jeera", null, 50.0, "kg", 255.0, 12750.0, "2026-06-30", "[KARYANA]", "Rahul Sharma", 0, null, false, null, ts),
+                PurchaseEntity("pur-11", "ITEM_WISE", "PURCHASE", "INV-410", "v-13", "Shree Ram Enterprises", "p-13", "Kaju 4 Piece", null, 20.0, "kg", 750.0, 15000.0, "2026-06-20", "[KARYANA]", "Deepak Gupta", 0, null, false, null, ts),
+                PurchaseEntity("pur-12", "ITEM_WISE", "PURCHASE", "INV-412", "v-02", "Alpha Building Supplies", "p-16", "TMT Steel Bar 12mm", "Tata Tiscon", 100.0, "pcs", 640.0, 64000.0, "2026-12-09", "Site batch", "Amit Verma", 0, null, false, null, ts),
+                PurchaseEntity("pur-13", "IMAGE_NOTE", "PURCHASE", null, "v-09", "Manish Kirana Mart", null, null, null, null, null, null, null, "2026-12-09", "Quick counter bill slip: Phool Makhana 870/-, Anardana 390/-", "Rahul Sharma", 0, null, false, null, ts)
             )
             db.purchaseDao().upsertAll(purchases)
 
             val orders = listOf(
-                OrderEntity("ord-01", "ORD-20261210-001", "ITEM_WISE", "v-03", "Bharat Cement & Hardware", "2026-12-10", "PARTIALLY_RECEIVED", "Deliver in 2 tempo trips", "Puneet Admin (Demo)", "Cement 50kg Bag (40.0/100.0 bag)", 0, false, null, ts),
-                OrderEntity("ord-02", "ORD-20261210-002", "ITEM_WISE", "v-14", "Sonu Dry Fruits & Spices", "2026-12-10", "ORDERED", "Urgent festive stock", "Puneet Admin (Demo)", "Badam Giri Pashori (Chotti) (0.0/50.0 kg), Jeera (0.0/30.0 kg)", 0, false, null, ts),
-                OrderEntity("ord-03", "ORD-20261209-003", "IMAGE_NOTE", "v-13", "Shree Ram Enterprises", "2026-12-09", "ORDERED", "Handwritten paper slip #14: Haldi 25kg, Dhania 40kg, Kalongi 10kg", "Rahul Sharma", "Handwritten paper slip #14: Haldi 25kg, Dhania 40kg, Kalongi 10kg", 0, false, null, ts),
-                OrderEntity("ord-04", "ORD-20261206-004", "ITEM_WISE", "v-02", "Alpha Building Supplies", "2026-12-06", "RECEIVED", "Full batch delivered", "Amit Verma", "TMT Steel Bar 12mm (100.0/100.0 pcs)", 0, false, null, ts)
+                OrderEntity("ord-01", "ORD-20261210-001", "ITEM_WISE", "v-03", "Bharat Cement & Hardware", "2026-12-10", "2026-12-12", "PARTIALLY_RECEIVED", "Deliver in 2 tempo trips", "Puneet Admin (Demo)", "Cement 50kg Bag (40.0/100.0 bag)", 0, false, null, ts),
+                OrderEntity("ord-02", "ORD-20261210-002", "ITEM_WISE", "v-14", "Sonu Dry Fruits & Spices", "2026-12-10", "2026-12-16", "ORDERED", "Urgent festive stock", "Puneet Admin (Demo)", "Badam Giri Pashori (Chotti) (0.0/50.0 kg), Jeera (0.0/30.0 kg)", 0, false, null, ts),
+                OrderEntity("ord-03", "ORD-20261209-003", "IMAGE_NOTE", "v-13", "Shree Ram Enterprises", "2026-12-09", "2026-12-11", "ORDERED", "Handwritten paper slip #14: Haldi 25kg, Dhania 40kg, Kalongi 10kg", "Rahul Sharma", "Handwritten paper slip #14: Haldi 25kg, Dhania 40kg, Kalongi 10kg", 0, false, null, ts),
+                OrderEntity("ord-04", "ORD-20261206-004", "ITEM_WISE", "v-02", "Alpha Building Supplies", "2026-12-06", "2026-12-07", "RECEIVED", "Full batch delivered", "Amit Verma", "TMT Steel Bar 12mm (100.0/100.0 pcs)", 0, false, null, ts)
             )
             db.orderDao().upsertOrders(orders)
 

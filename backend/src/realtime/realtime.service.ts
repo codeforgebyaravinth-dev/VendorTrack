@@ -12,7 +12,8 @@ export type RealtimeEventType =
   | 'catalog.updated'
   | 'attachment.created'
   | 'user.updated'
-  | 'import.completed';
+  | 'import.completed'
+  | 'backup.restored';
 
 @Injectable()
 export class RealtimeService {

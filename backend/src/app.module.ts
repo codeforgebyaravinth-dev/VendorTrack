@@ -3,6 +3,7 @@ import { Controller, Get, Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AttachmentsModule } from './attachments/attachments.module';
 import { AuthModule } from './auth/auth.module';
+import { BackupModule } from './backup/backup.module';
 import { ImportsModule } from './imports/imports.module';
 import { OrdersModule } from './orders/orders.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -47,6 +48,7 @@ class HealthController {
     ReportsModule,
     ImportsModule,
     SyncModule,
+    BackupModule,
   ],
   controllers: [HealthController],
 })

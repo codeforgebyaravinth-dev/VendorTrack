@@ -55,6 +55,8 @@ class SyncManager(private val context: Context) {
             PurchaseEntity(
                 id = "local_${request.clientMutationId}",
                 entryMode = request.entryMode,
+                recordType = request.recordType,
+                billNumber = request.billNumber,
                 vendorId = request.vendorId,
                 vendorName = vendorName,
                 productId = request.productId,
@@ -277,6 +279,8 @@ class SyncManager(private val context: Context) {
                 PurchaseEntity(
                     id = p.id,
                     entryMode = p.entryMode,
+                    recordType = p.recordType,
+                    billNumber = p.billNumber,
                     vendorId = p.vendorId,
                     vendorName = vName,
                     productId = p.productId,
@@ -328,6 +332,7 @@ class SyncManager(private val context: Context) {
                     vendorId = o.vendorId,
                     vendorName = vName,
                     orderDate = o.orderDate,
+                    expectedDate = o.expectedDate,
                     status = o.status,
                     notes = o.notes,
                     createdByName = o.createdBy?.fullName,

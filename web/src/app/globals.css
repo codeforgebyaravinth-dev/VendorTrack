@@ -3,6 +3,7 @@
 body {
   background-color: #eef2f6;
   color: #0f172a;
+  font-variant-numeric: tabular-nums;
 }
 
 .vt-card {

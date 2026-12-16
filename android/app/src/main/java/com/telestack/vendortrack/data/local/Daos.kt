@@ -44,7 +44,7 @@ interface ProductDao {
         SELECT id, name, latestPrice, COALESCE(latestUnit, unit) AS unit
         FROM products
         WHERE deletedAt IS NULL
-          AND (name LIKE '%' || :query || '%' OR COALESCE(brandName, '') LIKE '%' || :query || '%')
+          AND (:query = '' OR name LIKE '%' || :query || '%' OR COALESCE(brandName, '') LIKE '%' || :query || '%' OR COALESCE(sku, '') LIKE '%' || :query || '%')
         ORDER BY name COLLATE NOCASE ASC
         LIMIT 25
         """

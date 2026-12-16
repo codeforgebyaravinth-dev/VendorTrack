@@ -151,6 +151,24 @@ export class AttachmentsService implements OnModuleInit {
     return { deleted: true, id };
   }
 
+  async ensureBucketExists(): Promise<void> {
+    const exists = await this.client.bucketExists(this.bucket);
+    if (!exists) {
+      await this.client.makeBucket(this.bucket);
+      this.logger.log(`Created MinIO bucket: ${this.bucket}`);
+    }
+  }
+
+  async uploadRawBuffer(
+    objectKey: string,
+    buffer: Buffer,
+    mimeType = 'application/octet-stream',
+  ): Promise<void> {
+    await this.client.putObject(this.bucket, objectKey, buffer, buffer.length, {
+      'Content-Type': mimeType,
+    });
+  }
+
   async uploadRawObject(
     objectKey: string,
     file: Express.Multer.File,

@@ -4,33 +4,46 @@ import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -42,8 +55,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.telestack.vendortrack.data.remote.CreateUserRequest
 import com.telestack.vendortrack.data.remote.StaffDetailDto
@@ -55,6 +70,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun StaffDirectoryScreen(
     vm: VendorTrackViewModel,
+    onBack: () -> Unit,
     onOpenStaff: (String) -> Unit
 ) {
     val staffList by vm.adminUsers.collectAsState()
@@ -68,70 +84,97 @@ fun StaffDirectoryScreen(
             .any { it.contains(search, ignoreCase = true) }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(VtColors.Canvas)
-            .padding(14.dp)
-    ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("STAFF DIRECTORY (${filtered.size})", style = MaterialTheme.typography.titleMedium)
-            Button(onClick = { showAdd = true }) { Text("+ Add Staff") }
+    Scaffold(
+        containerColor = VtColors.Canvas,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = { showAdd = true },
+                containerColor = VtColors.Indigo700,
+                contentColor = Color.White,
+                shape = RoundedCornerShape(16.dp),
+                icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                text = { Text("Add Staff", fontWeight = FontWeight.Bold) }
+            )
         }
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = search,
-            onValueChange = { search = it },
-            placeholder = { Text("Search staff by name, code, device...") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true
-        )
-        Spacer(Modifier.height(8.dp))
+    ) { fabPad ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(fabPad)
+                .padding(horizontal = 16.dp)
+        ) {
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                }
+                Column {
+                    Text("Team & Staff (${filtered.size})", style = MaterialTheme.typography.titleLarge)
+                    Text("Control access across phones", style = MaterialTheme.typography.bodySmall, color = VtColors.Slate500)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            VtSearchBar(
+                query = search,
+                onQueryChange = { search = it },
+                placeholder = "Search name, code, phone..."
+            )
+            Spacer(Modifier.height(10.dp))
 
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(filtered, key = { it.id }) { member ->
-                VtCard(onClick = { onOpenStaff(member.id) }) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            StaffAvatarBox(
-                                userId = member.id,
-                                fullName = member.fullName,
-                                hasPhoto = member.hasPhoto,
-                                vm = vm
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Column {
-                                Text(member.fullName, fontWeight = FontWeight.Bold)
-                                Text(
-                                    member.designation ?: if (member.isAdmin) "Admin" else "Staff",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = VtColors.Indigo700
-                                )
-                                Text(
-                                    "${member.employeeCode ?: member.email}${member.deviceName?.let { " · $it" } ?: ""}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = VtColors.Slate500
-                                )
+            if (filtered.isEmpty()) {
+                EmptyStateCard("No Staff Found", "Tap + Add Staff to invite a team member.")
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 84.dp)
+                ) {
+                    items(filtered, key = { it.id }) { member ->
+                        VtCard(onClick = { onOpenStaff(member.id) }) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    StaffAvatarBox(
+                                        userId = member.id,
+                                        fullName = member.fullName,
+                                        hasPhoto = member.hasPhoto,
+                                        vm = vm
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column {
+                                        Text(member.fullName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            member.designation ?: if (member.isAdmin) "Admin" else "Staff",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = VtColors.Indigo700,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            "${member.employeeCode ?: member.email}${member.deviceName?.let { " · $it" } ?: ""}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = VtColors.Slate500,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (member.isActive) {
+                                        StatusPill("Active", VtColors.Emerald700, VtColors.Emerald50)
+                                    } else {
+                                        StatusPill("Inactive", VtColors.Red700, VtColors.Red50)
+                                    }
+                                    Spacer(Modifier.width(4.dp))
+                                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = VtColors.Slate500)
+                                }
                             }
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (member.isActive) {
-                                StatusPill("Active", VtColors.Emerald700, VtColors.Emerald50, VtColors.Emerald700.copy(alpha = 0.4f))
-                            } else {
-                                StatusPill("Inactive", VtColors.Red700, VtColors.Red50, VtColors.Red700.copy(alpha = 0.4f))
-                            }
-                            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = VtColors.Slate500)
                         }
                     }
                 }
@@ -140,7 +183,7 @@ fun StaffDirectoryScreen(
     }
 
     if (showAdd) {
-        AddStaffDialog(
+        AddStaffBottomSheet(
             onDismiss = { showAdd = false },
             onCreate = { req ->
                 vm.createStaff(req) { created ->
@@ -152,11 +195,13 @@ fun StaffDirectoryScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AddStaffDialog(
+private fun AddStaffBottomSheet(
     onDismiss: () -> Unit,
     onCreate: (CreateUserRequest) -> Unit
 ) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var fullName by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -166,33 +211,43 @@ private fun AddStaffDialog(
     var deviceName by remember { mutableStateOf("") }
     var preset by remember { mutableStateOf("billing") }
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text("Add Staff Member") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(fullName, { fullName = it }, label = { Text("Full Name *") }, singleLine = true)
-                OutlinedTextField(email, { email = it }, label = { Text("Email *") }, singleLine = true)
-                OutlinedTextField(password, { password = it }, label = { Text("Password (min 6) *") }, singleLine = true)
-                OutlinedTextField(phone, { phone = it }, label = { Text("Phone") }, singleLine = true)
-                OutlinedTextField(employeeCode, { employeeCode = it }, label = { Text("Employee Code") }, singleLine = true)
-                OutlinedTextField(designation, { designation = it }, label = { Text("Designation") }, singleLine = true)
-                OutlinedTextField(deviceName, { deviceName = it }, label = { Text("Assigned Phone / Device") }, singleLine = true)
-
-                Text("Role Preset", style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = preset == "view", onClick = { preset = "view" }, label = { Text("View Only") })
-                    FilterChip(selected = preset == "billing", onClick = { preset = "billing" }, label = { Text("Billing") })
-                    FilterChip(selected = preset == "admin", onClick = { preset = "admin" }, label = { Text("Admin") })
-                }
+        sheetState = sheetState,
+        containerColor = VtColors.Surface,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("Add Team Member", style = MaterialTheme.typography.titleLarge)
+            OutlinedTextField(fullName, { fullName = it }, label = { Text("Full Name *") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(email, { email = it }, label = { Text("Email *") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(password, { password = it }, label = { Text("Password (min 6) *") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.fillMaxWidth(), singleLine = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(phone, { phone = it }, label = { Text("Phone") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.weight(1f), singleLine = true)
+                OutlinedTextField(employeeCode, { employeeCode = it }, label = { Text("Emp Code") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.weight(1f), singleLine = true)
             }
-        },
-        confirmButton = {
+            OutlinedTextField(designation, { designation = it }, label = { Text("Designation") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(deviceName, { deviceName = it }, label = { Text("Assigned Phone / Device") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.fillMaxWidth(), singleLine = true)
+
+            Text("Role Preset", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = preset == "view", onClick = { preset = "view" }, shape = CircleShape, label = { Text("View Only") })
+                FilterChip(selected = preset == "billing", onClick = { preset = "billing" }, shape = CircleShape, label = { Text("Billing") })
+                FilterChip(selected = preset == "admin", onClick = { preset = "admin" }, shape = CircleShape, label = { Text("Admin") })
+            }
+
+            Spacer(Modifier.height(4.dp))
             Button(
                 enabled = fullName.isNotBlank() && email.isNotBlank() && password.length >= 6,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().height(50.dp),
                 onClick = {
                     val isAdmin = preset == "admin"
                     val isBilling = preset == "billing"
@@ -218,10 +273,9 @@ private fun AddStaffDialog(
                         )
                     )
                 }
-            ) { Text("Create") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
+            ) { Text("Create Staff Member", fontWeight = FontWeight.Bold) }
+        }
+    }
 }
 
 @Composable
@@ -244,7 +298,7 @@ fun StaffDetailScreen(
     val staff = detail
     if (staff == null) {
         Column(Modifier.fillMaxSize().padding(16.dp)) {
-            OutlinedButton(onClick = onBack) { Text("Back") }
+            OutlinedButton(onClick = onBack, shape = RoundedCornerShape(14.dp)) { Text("Back") }
             Spacer(Modifier.height(12.dp))
             Text("Loading staff details...")
         }
@@ -264,8 +318,8 @@ fun StaffDetailScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(VtColors.Canvas)
-            .padding(14.dp),
+            .background(VtColors.Canvas),
+        contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -275,13 +329,13 @@ fun StaffDetailScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Back") }
-                        StaffAvatarBox(staff.id, staff.fullName, staff.hasPhoto, vm, size = 64.dp, photoVersion = photoVersion)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+                        StaffAvatarBox(staff.id, staff.fullName, staff.hasPhoto, vm, size = 60.dp, photoVersion = photoVersion)
                         Spacer(Modifier.width(12.dp))
                         Column {
-                            Text(staff.fullName, fontWeight = FontWeight.Bold)
-                            Text(staff.designation ?: "Staff", color = VtColors.Indigo700, style = MaterialTheme.typography.labelSmall)
+                            Text(staff.fullName, style = MaterialTheme.typography.titleMedium)
+                            Text(staff.designation ?: "Staff", color = VtColors.Emerald700, style = MaterialTheme.typography.labelSmall)
                             Text(staff.email, style = MaterialTheme.typography.bodySmall, color = VtColors.Slate500)
                         }
                     }
@@ -295,7 +349,7 @@ fun StaffDetailScreen(
                     )
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
                 CameraOrGalleryPicker(
                     vm = vm,
                     selectedUri = pickedPhoto,
@@ -321,15 +375,17 @@ fun StaffDetailScreen(
 
         item {
             VtCard {
-                Text("PROFILE DETAILS", style = MaterialTheme.typography.titleMedium)
+                Text("PROFILE DETAILS", style = MaterialTheme.typography.labelLarge, color = VtColors.Slate500)
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(fullName, { fullName = it }, label = { Text("Full Name") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(email, { email = it }, label = { Text("Email") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(phone, { phone = it }, label = { Text("Phone") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(code, { code = it }, label = { Text("Employee Code") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(designation, { designation = it }, label = { Text("Designation") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(department, { department = it }, label = { Text("Department") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(deviceName, { deviceName = it }, label = { Text("Assigned Device") }, modifier = Modifier.fillMaxWidth())
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(fullName, { fullName = it }, label = { Text("Full Name") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(email, { email = it }, label = { Text("Email") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(phone, { phone = it }, label = { Text("Phone") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(code, { code = it }, label = { Text("Employee Code") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(designation, { designation = it }, label = { Text("Designation") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(department, { department = it }, label = { Text("Department") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(deviceName, { deviceName = it }, label = { Text("Assigned Device") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.fillMaxWidth())
+                }
                 Spacer(Modifier.height(10.dp))
                 Button(
                     onClick = {
@@ -346,14 +402,15 @@ fun StaffDetailScreen(
                             )
                         ) { scope.launch { reload() } }
                     },
-                    modifier = Modifier.fillMaxWidth()
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().height(46.dp)
                 ) { Text("Save Profile") }
             }
         }
 
         item {
             VtCard {
-                Text("APP PERMISSIONS", style = MaterialTheme.typography.titleMedium)
+                Text("APP PERMISSIONS", style = MaterialTheme.typography.labelLarge, color = VtColors.Slate500)
                 Spacer(Modifier.height(6.dp))
                 val toggles = listOf(
                     Triple("View Records", staff.canView) { v: Boolean -> UpdateUserRequest(canView = v) },
@@ -366,9 +423,9 @@ fun StaffDetailScreen(
                     Triple("Export Reports", staff.canExport) { v: Boolean -> UpdateUserRequest(canExport = v) },
                     Triple("Admin Access", staff.isAdmin) { v: Boolean -> UpdateUserRequest(isAdmin = v) }
                 )
-                toggles.forEach { (label, checked, builder) ->
+                toggles.forEachIndexed { idx, (label, checked, builder) ->
                     Row(
-                        Modifier.fillMaxWidth(),
+                        Modifier.fillMaxWidth().padding(vertical = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -380,44 +437,52 @@ fun StaffDetailScreen(
                             }
                         )
                     }
+                    if (idx < toggles.lastIndex) {
+                        HorizontalDivider(color = VtColors.Border.copy(alpha = 0.5f))
+                    }
                 }
             }
         }
 
         item {
             VtCard {
-                Text("SECURITY & SESSIONS (${staff.refreshTokens.size} active)", style = MaterialTheme.typography.titleMedium)
+                Text("SECURITY & SESSIONS (${staff.refreshTokens.size} active)", style = MaterialTheme.typography.labelLarge, color = VtColors.Slate500)
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = newPwd,
                         onValueChange = { newPwd = it },
                         label = { Text("New Password") },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = vtTextFieldColors(),
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.weight(1f),
                         singleLine = true
                     )
                     Button(
                         enabled = newPwd.length >= 6,
+                        shape = RoundedCornerShape(14.dp),
                         onClick = {
                             vm.resetStaffPassword(staff.id, newPwd)
                             newPwd = ""
                         }
                     ) { Text("Reset") }
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 OutlinedButton(
                     onClick = { vm.revokeStaffSessions(staff.id) { scope.launch { reload() } } },
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Force Logout All Devices") }
 
                 if (staff.id != currentUserId) {
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(8.dp))
                     OutlinedButton(
                         onClick = { vm.deleteStaff(staff.id, onBack) },
+                        shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = VtColors.Red700),
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Delete Unused Staff") }
+                    ) { Text("Delete Staff Member") }
                 }
             }
         }
@@ -435,33 +500,40 @@ fun MyProfileScreen(
     var emergency by remember(user.id) { mutableStateOf(user.emergencyContact ?: "") }
     var curPwd by remember { mutableStateOf("") }
     var nextPwd by remember { mutableStateOf("") }
+    val isDemo by vm.isDemoMode.collectAsState()
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(VtColors.Canvas)
-            .padding(14.dp),
+            .background(VtColors.Canvas),
+        contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
             VtCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     StaffAvatarBox(user.id, user.fullName, user.hasPhoto, vm, size = 64.dp)
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(14.dp))
                     Column {
-                        Text(user.fullName, fontWeight = FontWeight.Bold)
-                        Text(user.designation ?: if (user.isAdmin) "Owner / Admin" else "Staff", color = VtColors.Indigo700)
+                        Text(user.fullName, style = MaterialTheme.typography.titleLarge)
+                        Text(user.designation ?: if (user.isAdmin) "Owner / Admin" else "Staff", color = VtColors.Indigo700, fontWeight = FontWeight.SemiBold)
                         Text(user.email, style = MaterialTheme.typography.bodySmall, color = VtColors.Slate500)
                     }
                 }
                 user.deviceName?.let {
-                    Spacer(Modifier.height(8.dp))
-                    Text("Assigned Device: $it", style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(10.dp))
+                    StatusPill("Device: $it", VtColors.Slate700, VtColors.SurfaceAlt, VtColors.Border)
                 }
                 if (onOpenStaffDirectory != null) {
-                    Spacer(Modifier.height(10.dp))
-                    Button(onClick = onOpenStaffDirectory, modifier = Modifier.fillMaxWidth()) {
-                        Text("Manage Staff & Permissions")
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = onOpenStaffDirectory,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Icon(Icons.Default.Group, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Manage Staff & Permissions", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -469,36 +541,45 @@ fun MyProfileScreen(
 
         item {
             VtCard {
-                Text("MY CONTACT DETAILS", style = MaterialTheme.typography.titleMedium)
+                Text("MY CONTACT DETAILS", style = MaterialTheme.typography.labelLarge, color = VtColors.Slate500)
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(phone, { phone = it }, label = { Text("Phone") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(emergency, { emergency = it }, label = { Text("Emergency Contact") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(address, { address = it }, label = { Text("Address") }, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(phone, { phone = it }, label = { Text("Phone") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(emergency, { emergency = it }, label = { Text("Emergency Contact") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(address, { address = it }, label = { Text("Address") }, shape = RoundedCornerShape(14.dp), colors = vtTextFieldColors(), modifier = Modifier.fillMaxWidth())
+                }
+                Spacer(Modifier.height(10.dp))
                 Button(
                     onClick = { vm.updateMyProfile(phone, address, emergency) },
-                    modifier = Modifier.fillMaxWidth()
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().height(46.dp)
                 ) { Text("Save Details") }
             }
         }
 
         item {
             VtCard {
-                Text("CHANGE PASSWORD", style = MaterialTheme.typography.titleMedium)
+                Text("CHANGE PASSWORD", style = MaterialTheme.typography.labelLarge, color = VtColors.Slate500)
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    curPwd, { curPwd = it },
-                    label = { Text("Current Password") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    nextPwd, { nextPwd = it },
-                    label = { Text("New Password (min 6 chars)") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        curPwd, { curPwd = it },
+                        label = { Text("Current Password") },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = vtTextFieldColors(),
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        nextPwd, { nextPwd = it },
+                        label = { Text("New Password (min 6 chars)") },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = vtTextFieldColors(),
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
                 Button(
                     enabled = curPwd.isNotBlank() && nextPwd.length >= 6,
                     onClick = {
@@ -506,26 +587,32 @@ fun MyProfileScreen(
                         curPwd = ""
                         nextPwd = ""
                     },
-                    modifier = Modifier.fillMaxWidth()
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().height(46.dp)
                 ) { Text("Update Password") }
             }
         }
 
         item {
-            val isDemo by vm.isDemoMode.collectAsState()
             VtCard {
                 if (isDemo) {
                     OutlinedButton(
                         onClick = { vm.resetDemoData() },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("RESET DEMO DATA") }
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(46.dp)
+                    ) {
+                        Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Reset Demo Data")
+                    }
                     Spacer(Modifier.height(8.dp))
                 }
                 OutlinedButton(
                     onClick = { vm.logout() },
+                    shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = VtColors.Red700),
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("SIGN OUT") }
+                    modifier = Modifier.fillMaxWidth().height(46.dp)
+                ) { Text("Sign Out", fontWeight = FontWeight.Bold) }
             }
         }
     }

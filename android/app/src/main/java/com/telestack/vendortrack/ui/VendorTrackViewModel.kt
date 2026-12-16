@@ -87,7 +87,10 @@ class VendorTrackViewModel(app: Application) : AndroidViewModel(app) {
     val overviewResults: StateFlow<List<OverviewPriceRow>> = overviewQuery
         .flatMapLatest { q ->
             if (q.isBlank()) flowOf(emptyList())
-            else db.productDao().searchOverviewPrices(q.trim())
+            else {
+                val normalized = q.trim().removePrefix("#").trim()
+                db.productDao().searchOverviewPrices(normalized)
+            }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -288,7 +291,9 @@ class VendorTrackViewModel(app: Application) : AndroidViewModel(app) {
         unit: String?,
         unitPrice: Double?,
         notes: String?,
-        photoUri: Uri?
+        photoUri: Uri?,
+        recordType: String = "PURCHASE",
+        billNumber: String? = null
     ) {
         viewModelScope.launch {
             if (isDemoMode.value) {
@@ -304,6 +309,8 @@ class VendorTrackViewModel(app: Application) : AndroidViewModel(app) {
                     PurchaseEntity(
                         id = id,
                         entryMode = entryMode,
+                        recordType = recordType,
+                        billNumber = billNumber?.takeIf { it.isNotBlank() },
                         vendorId = vendor?.id,
                         vendorName = vendor?.name,
                         productId = if (entryMode == "ITEM_WISE") product?.id else null,
@@ -332,12 +339,14 @@ class VendorTrackViewModel(app: Application) : AndroidViewModel(app) {
                         vendor?.name
                     )
                 }
-                infoMessage.value = "Purchase saved (Demo)"
+                infoMessage.value = if (recordType == "ENQUIRY") "Rate enquiry saved (Demo)" else "Purchase saved (Demo)"
                 return@launch
             }
 
             val req = CreatePurchaseRequest(
                 entryMode = entryMode,
+                recordType = recordType,
+                billNumber = billNumber?.takeIf { it.isNotBlank() },
                 vendorId = vendor?.id,
                 productId = if (entryMode == "ITEM_WISE") product?.id else null,
                 quantity = if (entryMode == "ITEM_WISE") quantity else null,

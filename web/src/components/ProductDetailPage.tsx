@@ -14,6 +14,8 @@ import { Product, User } from '@/lib/types';
 interface PriceHistoryRow {
   id: string;
   purchaseDate: string;
+  recordType?: 'PURCHASE' | 'ENQUIRY';
+  billNumber?: string | null;
   unitPrice: string | number;
   quantity?: string | number | null;
   unit?: string | null;
@@ -365,9 +367,24 @@ export function ProductDetailPage({
           </div>
 
           <div className="vt-card p-5">
-            <h3 className="border-b border-slate-200 pb-2 text-xs font-bold uppercase tracking-wide text-slate-900">
-              Purchase Price History ({history.length})
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
+              <h3 className="text-xs font-bold uppercase tracking-wide text-slate-900">
+                Purchase & Rate History ({history.length})
+              </h3>
+              {history.length > 0 && (() => {
+                const nums = history.map((h) => Number(h.unitPrice));
+                const min = Math.min(...nums);
+                const max = Math.max(...nums);
+                const avg = nums.reduce((a, b) => a + b, 0) / nums.length;
+                return (
+                  <div className="flex gap-3 text-xs">
+                    <span className="text-emerald-700 font-semibold">Min ₹{min.toFixed(2)}</span>
+                    <span className="text-slate-600 font-semibold">Avg ₹{avg.toFixed(2)}</span>
+                    <span className="text-amber-700 font-semibold">Max ₹{max.toFixed(2)}</span>
+                  </div>
+                );
+              })()}
+            </div>
             {history.length === 0 ? (
               <p className="py-5 text-center text-xs text-slate-500">
                 No purchase history recorded yet.
@@ -382,8 +399,22 @@ export function ProductDetailPage({
                     className="flex w-full items-center justify-between py-2.5 text-left hover:bg-slate-50"
                   >
                     <div>
-                      <div className="font-semibold text-slate-900">
-                        {row.vendor?.name || 'Unknown Vendor'}
+                      <div className="flex flex-wrap items-center gap-2 font-semibold text-slate-900">
+                        <span>{row.vendor?.name || 'Unknown Vendor'}</span>
+                        <span
+                          className={`border px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                            row.recordType === 'ENQUIRY'
+                              ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                              : 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                          }`}
+                        >
+                          {row.recordType === 'ENQUIRY' ? 'Enquiry' : 'Purchase'}
+                        </span>
+                        {row.billNumber && (
+                          <span className="text-[11px] font-normal text-slate-500">
+                            #{row.billNumber}
+                          </span>
+                        )}
                       </div>
                       <div className="text-xs text-slate-500">
                         {row.purchaseDate.slice(0, 10)}

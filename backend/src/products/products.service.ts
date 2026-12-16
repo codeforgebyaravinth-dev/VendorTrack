@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import {
@@ -39,18 +43,19 @@ export class ProductsService {
   }
 
   async findAll(search?: string, activeOnly = false) {
+    const cleanSearch = (search || '').trim().replace(/^#+/, '').trim();
     return this.prisma.product.findMany({
       where: {
         deletedAt: null,
         ...(activeOnly ? { isActive: true } : {}),
-        ...(search?.trim()
+        ...(cleanSearch
           ? {
               OR: [
-                { name: { contains: search.trim(), mode: 'insensitive' } },
-                { sku: { contains: search.trim(), mode: 'insensitive' } },
+                { name: { contains: cleanSearch, mode: 'insensitive' } },
+                { sku: { contains: cleanSearch, mode: 'insensitive' } },
                 {
                   brand: {
-                    name: { contains: search.trim(), mode: 'insensitive' },
+                    name: { contains: cleanSearch, mode: 'insensitive' },
                   },
                 },
               ],
@@ -60,6 +65,7 @@ export class ProductsService {
       include: {
         brand: true,
         latestVendor: { select: { id: true, name: true } },
+        _count: { select: { purchases: { where: { deletedAt: null } } } },
       },
       orderBy: { name: 'asc' },
     });
@@ -75,15 +81,21 @@ export class ProductsService {
       return [];
     }
 
+    const normalized = trimmed.replace(/^#+/, '').trim();
+
     const products = await this.prisma.product.findMany({
       where: {
         deletedAt: null,
         isActive: true,
-        OR: [
-          { name: { contains: trimmed, mode: 'insensitive' } },
-          { sku: { contains: trimmed, mode: 'insensitive' } },
-          { brand: { name: { contains: trimmed, mode: 'insensitive' } } },
-        ],
+        ...(normalized
+          ? {
+              OR: [
+                { name: { contains: normalized, mode: 'insensitive' } },
+                { sku: { contains: normalized, mode: 'insensitive' } },
+                { brand: { name: { contains: normalized, mode: 'insensitive' } } },
+              ],
+            }
+          : {}),
       },
       select: {
         id: true,
@@ -125,6 +137,8 @@ export class ProductsService {
       select: {
         id: true,
         purchaseDate: true,
+        recordType: true,
+        billNumber: true,
         unitPrice: true,
         quantity: true,
         unit: true,
@@ -195,10 +209,21 @@ export class ProductsService {
   }
 
   async create(dto: CreateProductDto) {
+    const trimmedName = dto.name.trim();
+    const existing = await this.prisma.product.findFirst({
+      where: {
+        deletedAt: null,
+        name: { equals: trimmedName, mode: 'insensitive' },
+      },
+    });
+    if (existing) {
+      throw new BadRequestException(`Item "${existing.name}" already exists`);
+    }
+
     const brandId = await this.resolveBrandId(dto.brandId, dto.brandName);
     const product = await this.prisma.product.create({
       data: {
-        name: dto.name.trim(),
+        name: trimmedName,
         sku: dto.sku?.trim() || null,
         unit: dto.unit?.trim() || 'pcs',
         brandId,

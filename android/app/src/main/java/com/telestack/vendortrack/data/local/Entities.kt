@@ -38,6 +38,8 @@ data class ProductEntity(
 data class PurchaseEntity(
     @PrimaryKey val id: String,
     val entryMode: String, // ITEM_WISE | IMAGE_NOTE
+    val recordType: String = "PURCHASE", // PURCHASE | ENQUIRY
+    val billNumber: String? = null,
     val vendorId: String?,
     val vendorName: String?,
     val productId: String?,
@@ -65,6 +67,7 @@ data class OrderEntity(
     val vendorId: String,
     val vendorName: String?,
     val orderDate: String,
+    val expectedDate: String? = null,
     val status: String, // ORDERED | PARTIALLY_RECEIVED | RECEIVED | CANCELLED
     val notes: String?,
     val createdByName: String?,
