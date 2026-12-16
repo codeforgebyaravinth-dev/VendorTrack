@@ -47,8 +47,9 @@ class SyncManager(private val context: Context) {
     ) = withContext(Dispatchers.IO) {
         val localPhotoPath = photoUri?.let { copyUriToInternalFile(it, "pur_${request.clientMutationId}") }
         val nowIso = Instant.now().toString()
+        val gstFactor = 1.0 + ((request.gstPercent ?: 0.0) / 100.0)
         val total = if (request.quantity != null && request.unitPrice != null) {
-            request.quantity * request.unitPrice
+            request.quantity * request.unitPrice * gstFactor
         } else null
 
         db.purchaseDao().upsert(
@@ -66,6 +67,9 @@ class SyncManager(private val context: Context) {
                 unit = request.unit,
                 unitPrice = request.unitPrice,
                 totalPrice = total,
+                rawRateText = request.rawRateText,
+                discountNote = request.discountNote,
+                gstPercent = request.gstPercent,
                 purchaseDate = request.purchaseDate ?: nowIso,
                 notes = request.notes,
                 createdByName = session.currentUser?.fullName,
@@ -290,6 +294,9 @@ class SyncManager(private val context: Context) {
                     unit = p.unit,
                     unitPrice = p.unitPrice,
                     totalPrice = p.totalPrice,
+                    rawRateText = p.rawRateText,
+                    discountNote = p.discountNote,
+                    gstPercent = p.gstPercent,
                     purchaseDate = p.purchaseDate,
                     notes = p.notes,
                     createdByName = p.createdBy?.fullName,

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Inventory2
@@ -66,7 +67,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.telestack.vendortrack.ui.AuditAndTrashScreen
 import com.telestack.vendortrack.ui.CatalogScreen
+import com.telestack.vendortrack.ui.GlobalSearchBottomSheet
 import com.telestack.vendortrack.ui.LoginScreen
 import com.telestack.vendortrack.ui.LottieAssetView
 import com.telestack.vendortrack.ui.MyProfileScreen
@@ -94,6 +97,7 @@ private sealed interface DetailRoute {
     data class Product(val id: String) : DetailRoute
     data object StaffDirectory : DetailRoute
     data class StaffDetail(val id: String) : DetailRoute
+    data object AuditAndTrash : DetailRoute
 }
 
 class MainActivity : ComponentActivity() {
@@ -115,6 +119,7 @@ class MainActivity : ComponentActivity() {
                 var detailRoute by remember { mutableStateOf<DetailRoute?>(null) }
                 var purchaseDraft by remember { mutableStateOf<PurchaseDraftUi?>(null) }
                 var orderDraft by remember { mutableStateOf<OrderDraftUi?>(null) }
+                var showGlobalSearch by remember { mutableStateOf(false) }
                 var celebrationMsg by remember { mutableStateOf<String?>(null) }
 
                 val snackbarHostState = remember { SnackbarHostState() }
@@ -181,6 +186,18 @@ class MainActivity : ComponentActivity() {
                                             }
                                         },
                                         actions = {
+                                            Surface(
+                                                color = VtColors.SurfaceAlt,
+                                                shape = CircleShape,
+                                                modifier = Modifier.padding(end = 6.dp)
+                                            ) {
+                                                IconButton(
+                                                    onClick = { showGlobalSearch = true },
+                                                    modifier = Modifier.size(38.dp)
+                                                ) {
+                                                    Icon(Icons.Default.Search, contentDescription = "Global Search", modifier = Modifier.size(20.dp))
+                                                }
+                                            }
                                             Surface(
                                                 color = VtColors.SurfaceAlt,
                                                 shape = CircleShape,
@@ -359,6 +376,10 @@ class MainActivity : ComponentActivity() {
                                         vm = vm,
                                         onBack = { detailRoute = DetailRoute.StaffDirectory }
                                     )
+                                    is DetailRoute.AuditAndTrash -> AuditAndTrashScreen(
+                                        vm = vm,
+                                        onBack = { detailRoute = null }
+                                    )
                                     null -> when (selectedTab) {
                                         0 -> OverviewScreen(
                                             vm = vm,
@@ -399,6 +420,9 @@ class MainActivity : ComponentActivity() {
                                             user = activeUser,
                                             onOpenStaffDirectory = if (activeUser.isAdmin) {
                                                 { detailRoute = DetailRoute.StaffDirectory }
+                                            } else null,
+                                            onOpenAuditAndTrash = if (activeUser.isAdmin) {
+                                                { detailRoute = DetailRoute.AuditAndTrash }
                                             } else null
                                         )
                                     }
@@ -407,6 +431,17 @@ class MainActivity : ComponentActivity() {
                         }
 
                         // Floating Lottie success toast
+                        if (showGlobalSearch) {
+                            GlobalSearchBottomSheet(
+                                vm = vm,
+                                onDismiss = { showGlobalSearch = false },
+                                onOpenProduct = { showGlobalSearch = false; detailRoute = DetailRoute.Product(it) },
+                                onOpenVendor = { showGlobalSearch = false; detailRoute = DetailRoute.Vendor(it) },
+                                onOpenPurchase = { showGlobalSearch = false; detailRoute = DetailRoute.Purchase(it) },
+                                onOpenOrder = { showGlobalSearch = false; detailRoute = DetailRoute.Order(it) }
+                            )
+                        }
+
                         AnimatedVisibility(
                             visible = celebrationMsg != null,
                             enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),

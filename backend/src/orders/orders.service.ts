@@ -2,8 +2,14 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { EntryMode, OrderStatus, Prisma } from '@prisma/client';
+import { AuditService } from '../audit/audit.service';
+import {
+  buildPaginatedResult,
+  normalizePagination,
+} from '../common/pagination.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { PurchasesService } from '../purchases/purchases.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -48,14 +54,67 @@ export class OrdersService {
     private readonly prisma: PrismaService,
     private readonly purchasesService: PurchasesService,
     private readonly realtime: RealtimeService,
+    @Optional() private readonly auditService?: AuditService,
   ) {}
 
-  findAll(filters: OrderFilterQuery) {
+  async getSummary() {
+    const startOfToday = new Date();
+    startOfToday.setUTCHours(0, 0, 0, 0);
+
+    const [openCount, overdueCount, partialCount, receivedTodayCount, untaggedSlipsCount] =
+      await Promise.all([
+        this.prisma.order.count({
+          where: {
+            deletedAt: null,
+            status: { in: [OrderStatus.ORDERED, OrderStatus.PARTIALLY_RECEIVED] },
+          },
+        }),
+        this.prisma.order.count({
+          where: {
+            deletedAt: null,
+            status: { in: [OrderStatus.ORDERED, OrderStatus.PARTIALLY_RECEIVED] },
+            expectedDate: { lt: startOfToday },
+          },
+        }),
+        this.prisma.order.count({
+          where: { deletedAt: null, status: OrderStatus.PARTIALLY_RECEIVED },
+        }),
+        this.prisma.orderReceipt.count({
+          where: { receivedDate: { gte: startOfToday } },
+        }),
+        this.prisma.purchase.count({
+          where: {
+            deletedAt: null,
+            entryMode: EntryMode.IMAGE_NOTE,
+            productId: null,
+          },
+        }),
+      ]);
+
+    return {
+      openCount,
+      overdueCount,
+      partialCount,
+      receivedTodayCount,
+      untaggedSlipsCount,
+    };
+  }
+
+  private buildOrderWhere(filters: OrderFilterQuery): Prisma.OrderWhereInput {
     const rawSearch = filters.search?.trim() || '';
     const cleanSearch = rawSearch.replace(/^#+/, '').trim();
-    const where: Prisma.OrderWhereInput = {
+    const startOfToday = new Date();
+    startOfToday.setUTCHours(0, 0, 0, 0);
+
+    return {
       deletedAt: null,
       ...(filters.status ? { status: filters.status } : {}),
+      ...(filters.overdueOnly
+        ? {
+            status: { in: [OrderStatus.ORDERED, OrderStatus.PARTIALLY_RECEIVED] },
+            expectedDate: { lt: startOfToday },
+          }
+        : {}),
       ...(filters.vendorId ? { vendorId: filters.vendorId } : {}),
       ...(filters.entryMode ? { entryMode: filters.entryMode } : {}),
       ...(cleanSearch
@@ -89,12 +148,33 @@ export class OrdersService {
           }
         : {}),
     };
+  }
 
+  findAll(filters: OrderFilterQuery) {
     return this.prisma.order.findMany({
-      where,
+      where: this.buildOrderWhere(filters),
       include: ORDER_INCLUDE,
       orderBy: [{ orderDate: 'desc' }, { createdAt: 'desc' }],
     });
+  }
+
+  async findAllPaginated(filters: OrderFilterQuery) {
+    const where = this.buildOrderWhere(filters);
+    const { page, limit, skip } = normalizePagination(
+      filters.page,
+      filters.limit,
+    );
+    const [items, total] = await Promise.all([
+      this.prisma.order.findMany({
+        where,
+        include: ORDER_INCLUDE,
+        orderBy: [{ orderDate: 'desc' }, { createdAt: 'desc' }],
+        skip,
+        take: limit,
+      }),
+      this.prisma.order.count({ where }),
+    ]);
+    return buildPaginatedResult(items, total, page, limit);
   }
 
   async findOne(id: string) {
@@ -125,6 +205,11 @@ export class OrdersService {
         'At least one item is required for ITEM_WISE orders',
       );
     }
+
+    await this.assertValidOrderRefs(
+      dto.vendorId,
+      dto.items?.map((i) => i.productId) ?? [],
+    );
 
     const orderDate = dto.orderDate ? new Date(dto.orderDate) : new Date();
     const expectedDate = dto.expectedDate ? new Date(dto.expectedDate) : null;
@@ -157,6 +242,14 @@ export class OrdersService {
           : {}),
       },
       include: ORDER_INCLUDE,
+    });
+
+    await this.auditService?.record({
+      action: 'CREATE',
+      entityType: 'ORDER',
+      entityId: created.id,
+      summary: `Created order ${created.orderNumber} (${mode})`,
+      actorId: userId,
     });
 
     await this.realtime.publishCompanyEvent('order.created', {
@@ -294,6 +387,14 @@ export class OrdersService {
       });
     });
 
+    await this.auditService?.record({
+      action: 'RECEIVE',
+      entityType: 'ORDER',
+      entityId: orderId,
+      summary: `Received delivery for ${order.orderNumber} -> ${updatedOrder.status}`,
+      actorId: userId,
+    });
+
     await this.realtime.publishCompanyEvent('order.received', {
       orderId,
       status: updatedOrder.status,
@@ -355,12 +456,19 @@ export class OrdersService {
     return updated;
   }
 
-  async cancel(id: string) {
-    await this.findOne(id);
+  async cancel(id: string, actorId?: string) {
+    const existing = await this.findOne(id);
     const updated = await this.prisma.order.update({
       where: { id },
       data: { status: OrderStatus.CANCELLED },
       include: ORDER_INCLUDE,
+    });
+    await this.auditService?.record({
+      action: 'CANCEL',
+      entityType: 'ORDER',
+      entityId: id,
+      summary: `Cancelled order ${existing.orderNumber}`,
+      actorId,
     });
     await this.realtime.publishCompanyEvent('order.updated', {
       orderId: id,
@@ -369,17 +477,46 @@ export class OrdersService {
     return updated;
   }
 
-  async remove(id: string) {
-    await this.findOne(id);
+  async remove(id: string, actorId?: string) {
+    const existing = await this.findOne(id);
     await this.prisma.order.update({
       where: { id },
       data: { deletedAt: new Date() },
+    });
+    await this.auditService?.record({
+      action: 'DELETE',
+      entityType: 'ORDER',
+      entityId: id,
+      summary: `Moved order ${existing.orderNumber} to trash`,
+      actorId,
     });
     await this.realtime.publishCompanyEvent('order.updated', {
       orderId: id,
       deleted: true,
     });
     return { deleted: true, id };
+  }
+
+  private async assertValidOrderRefs(vendorId: string, productIds: string[]) {
+    if (this.prisma.vendor?.findFirst) {
+      const v = await this.prisma.vendor.findFirst({
+        where: { id: vendorId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!v) {
+        throw new BadRequestException('Selected vendor does not exist');
+      }
+    }
+    const uniquePids = Array.from(new Set(productIds.filter(Boolean)));
+    if (uniquePids.length > 0 && this.prisma.product?.findMany) {
+      const found = await this.prisma.product.findMany({
+        where: { id: { in: uniquePids }, deletedAt: null },
+        select: { id: true },
+      });
+      if (found.length !== uniquePids.length) {
+        throw new BadRequestException('One or more selected items do not exist');
+      }
+    }
   }
 
   private generateOrderNumber(date: Date): string {

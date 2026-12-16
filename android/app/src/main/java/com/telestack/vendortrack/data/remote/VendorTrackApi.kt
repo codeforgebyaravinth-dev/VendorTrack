@@ -67,6 +67,30 @@ interface VendorTrackApi {
     @GET("api/v1/products/{id}/vendor-comparison")
     suspend fun getVendorComparison(@Path("id") id: String): List<VendorPriceComparisonDto>
 
+    @GET("api/v1/products/{id}/rate-check")
+    suspend fun rateCheck(
+        @Path("id") id: String,
+        @Query("unitPrice") unitPrice: Double
+    ): RateCheckDto
+
+    @GET("api/v1/search")
+    suspend fun globalSearch(@Query("q") q: String): GlobalSearchDto
+
+    @GET("api/v1/audit-logs")
+    suspend fun listAuditLogs(
+        @Query("entityType") entityType: String? = null,
+        @Query("limit") limit: Int = 60
+    ): List<AuditLogDto>
+
+    @GET("api/v1/trash")
+    suspend fun listTrash(): TrashResponseDto
+
+    @POST("api/v1/trash/{entityType}/{id}/restore")
+    suspend fun restoreTrash(
+        @Path("entityType") entityType: String,
+        @Path("id") id: String
+    ): Map<String, Any>
+
     @POST("api/v1/purchases")
     suspend fun createPurchase(@Body body: CreatePurchaseRequest): PurchaseDto
 

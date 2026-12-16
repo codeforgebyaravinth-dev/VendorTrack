@@ -2,8 +2,14 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { EntryMode, Prisma, PurchaseRecordType } from '@prisma/client';
+import { AuditService } from '../audit/audit.service';
+import {
+  buildPaginatedResult,
+  normalizePagination,
+} from '../common/pagination.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import {
@@ -32,12 +38,13 @@ export class PurchasesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimeService,
+    @Optional() private readonly auditService?: AuditService,
   ) {}
 
-  findAll(filters: PurchaseFilterQuery) {
+  private buildWhere(filters: PurchaseFilterQuery): Prisma.PurchaseWhereInput {
     const rawSearch = filters.search?.trim() || '';
     const cleanSearch = rawSearch.replace(/^#+/, '').trim();
-    const where: Prisma.PurchaseWhereInput = {
+    return {
       deletedAt: null,
       ...(filters.vendorId ? { vendorId: filters.vendorId } : {}),
       ...(filters.productId ? { productId: filters.productId } : {}),
@@ -59,6 +66,12 @@ export class PurchasesService {
         ? {
             OR: [
               { notes: { contains: rawSearch, mode: 'insensitive' } },
+              {
+                discountNote: {
+                  contains: cleanSearch,
+                  mode: 'insensitive',
+                },
+              },
               {
                 billNumber: {
                   contains: cleanSearch,
@@ -85,12 +98,33 @@ export class PurchasesService {
           }
         : {}),
     };
+  }
 
+  findAll(filters: PurchaseFilterQuery) {
     return this.prisma.purchase.findMany({
-      where,
+      where: this.buildWhere(filters),
       include: PURCHASE_INCLUDE,
       orderBy: [{ purchaseDate: 'desc' }, { createdAt: 'desc' }],
     });
+  }
+
+  async findAllPaginated(filters: PurchaseFilterQuery) {
+    const where = this.buildWhere(filters);
+    const { page, limit, skip } = normalizePagination(
+      filters.page,
+      filters.limit,
+    );
+    const [items, total] = await Promise.all([
+      this.prisma.purchase.findMany({
+        where,
+        include: PURCHASE_INCLUDE,
+        orderBy: [{ purchaseDate: 'desc' }, { createdAt: 'desc' }],
+        skip,
+        take: limit,
+      }),
+      this.prisma.purchase.count({ where }),
+    ]);
+    return buildPaginatedResult(items, total, page, limit);
   }
 
   async findOne(id: string) {
@@ -122,10 +156,13 @@ export class PurchasesService {
       );
     }
 
+    await this.assertValidReferences(dto.vendorId, dto.productId ? [dto.productId] : []);
+
+    const gstFactor = 1 + (dto.gstPercent ?? 0) / 100;
     const computedTotal =
       dto.totalPrice ??
       (dto.quantity !== undefined && dto.unitPrice !== undefined
-        ? Number((dto.quantity * dto.unitPrice).toFixed(2))
+        ? Number((dto.quantity * dto.unitPrice * gstFactor).toFixed(2))
         : undefined);
 
     const created = await this.prisma.$transaction(async (tx) => {
@@ -141,6 +178,9 @@ export class PurchasesService {
           unit: dto.unit?.trim() || null,
           unitPrice: dto.unitPrice ?? null,
           totalPrice: computedTotal ?? null,
+          rawRateText: dto.rawRateText?.trim() || null,
+          discountNote: dto.discountNote?.trim() || null,
+          gstPercent: dto.gstPercent ?? null,
           purchaseDate: dto.purchaseDate
             ? new Date(dto.purchaseDate)
             : new Date(),
@@ -157,6 +197,14 @@ export class PurchasesService {
       return purchase;
     });
 
+    await this.auditService?.record({
+      action: 'CREATE',
+      entityType: 'PURCHASE',
+      entityId: created.id,
+      summary: `${created.recordType === 'ENQUIRY' ? 'Logged rate enquiry' : 'Recorded purchase'}${created.billNumber ? ` #${created.billNumber}` : ''}${created.unitPrice ? ` @ ₹${created.unitPrice}` : ''}`,
+      actorId: userId,
+    });
+
     await this.realtime.publishCompanyEvent('purchase.created', {
       purchaseId: created.id,
       productId: created.productId,
@@ -169,6 +217,11 @@ export class PurchasesService {
     if (!dto.items || dto.items.length === 0) {
       throw new BadRequestException('At least one bill item is required');
     }
+
+    await this.assertValidReferences(
+      dto.vendorId,
+      dto.items.map((i) => i.productId),
+    );
 
     const purchaseDate = dto.purchaseDate
       ? new Date(dto.purchaseDate)
@@ -184,10 +237,11 @@ export class PurchasesService {
       const affectedProductIds = new Set<string>();
 
       for (const item of dto.items) {
+        const gstFactor = 1 + (item.gstPercent ?? 0) / 100;
         const computedTotal =
           item.totalPrice ??
           (item.quantity !== undefined && item.unitPrice !== undefined
-            ? Number((item.quantity * item.unitPrice).toFixed(2))
+            ? Number((item.quantity * item.unitPrice * gstFactor).toFixed(2))
             : undefined);
 
         const row = await tx.purchase.create({
@@ -202,6 +256,9 @@ export class PurchasesService {
             unit: item.unit?.trim() || null,
             unitPrice: item.unitPrice ?? null,
             totalPrice: computedTotal ?? null,
+            rawRateText: item.rawRateText?.trim() || null,
+            discountNote: item.discountNote?.trim() || null,
+            gstPercent: item.gstPercent ?? null,
             purchaseDate,
             notes: item.notes?.trim() || dto.notes?.trim() || null,
             createdById: userId,
@@ -219,6 +276,14 @@ export class PurchasesService {
       return createdRows;
     });
 
+    await this.auditService?.record({
+      action: 'CREATE',
+      entityType: 'PURCHASE',
+      entityId: purchases[0]?.id ?? batchId,
+      summary: `Created bulk bill ${dto.billNumber ? `#${dto.billNumber} ` : ''}(${purchases.length} items)`,
+      actorId: userId,
+    });
+
     await this.realtime.publishCompanyEvent('purchase.created', {
       batchId,
       count: purchases.length,
@@ -234,6 +299,10 @@ export class PurchasesService {
 
   async update(id: string, dto: UpdatePurchaseDto, userId: string) {
     const existing = await this.findOne(id);
+    await this.assertValidReferences(
+      dto.vendorId,
+      dto.productId ? [dto.productId] : [],
+    );
     const nextQty =
       dto.quantity !== undefined
         ? dto.quantity
@@ -246,11 +315,17 @@ export class PurchasesService {
         : existing.unitPrice !== null
           ? Number(existing.unitPrice)
           : undefined;
+    const nextGst =
+      dto.gstPercent !== undefined
+        ? dto.gstPercent
+        : existing.gstPercent !== null
+          ? Number(existing.gstPercent)
+          : 0;
     const nextTotal =
       dto.totalPrice !== undefined
         ? dto.totalPrice
         : nextQty !== undefined && nextUnitPrice !== undefined
-          ? Number((nextQty * nextUnitPrice).toFixed(2))
+          ? Number((nextQty * nextUnitPrice * (1 + nextGst / 100)).toFixed(2))
           : undefined;
 
     const updated = await this.prisma.$transaction(async (tx) => {
@@ -275,6 +350,15 @@ export class PurchasesService {
             ? { unit: dto.unit?.trim() || null }
             : {}),
           ...(dto.unitPrice !== undefined ? { unitPrice: dto.unitPrice } : {}),
+          ...(dto.rawRateText !== undefined
+            ? { rawRateText: dto.rawRateText?.trim() || null }
+            : {}),
+          ...(dto.discountNote !== undefined
+            ? { discountNote: dto.discountNote?.trim() || null }
+            : {}),
+          ...(dto.gstPercent !== undefined
+            ? { gstPercent: dto.gstPercent }
+            : {}),
           ...(nextTotal !== undefined ? { totalPrice: nextTotal } : {}),
           ...(dto.purchaseDate !== undefined
             ? { purchaseDate: new Date(dto.purchaseDate) }
@@ -294,6 +378,14 @@ export class PurchasesService {
         await this.refreshProductLatestPrice(tx, purchase.productId);
       }
       return purchase;
+    });
+
+    await this.auditService?.record({
+      action: 'UPDATE',
+      entityType: 'PURCHASE',
+      entityId: id,
+      summary: `Updated purchase ${updated.billNumber ? `#${updated.billNumber}` : id}`,
+      actorId: userId,
     });
 
     await this.realtime.publishCompanyEvent('purchase.updated', {
@@ -316,12 +408,45 @@ export class PurchasesService {
       }
     });
 
+    await this.auditService?.record({
+      action: 'DELETE',
+      entityType: 'PURCHASE',
+      entityId: id,
+      summary: `Moved purchase ${existing.billNumber ? `#${existing.billNumber}` : existing.product?.name ?? id} to trash`,
+      actorId: userId,
+    });
+
     await this.realtime.publishCompanyEvent('purchase.deleted', {
       purchaseId: id,
       productId: existing.productId,
     });
 
     return { deleted: true, id };
+  }
+
+  private async assertValidReferences(
+    vendorId: string | undefined,
+    productIds: string[],
+  ) {
+    if (vendorId && this.prisma.vendor?.findFirst) {
+      const vendor = await this.prisma.vendor.findFirst({
+        where: { id: vendorId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!vendor) {
+        throw new BadRequestException('Selected vendor does not exist');
+      }
+    }
+    const uniquePids = Array.from(new Set(productIds.filter(Boolean)));
+    if (uniquePids.length > 0 && this.prisma.product?.findMany) {
+      const found = await this.prisma.product.findMany({
+        where: { id: { in: uniquePids }, deletedAt: null },
+        select: { id: true },
+      });
+      if (found.length !== uniquePids.length) {
+        throw new BadRequestException('One or more selected items do not exist');
+      }
+    }
   }
 
   /**

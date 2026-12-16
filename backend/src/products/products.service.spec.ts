@@ -123,4 +123,24 @@ describe('ProductsService', () => {
     prisma.product.findFirst.mockResolvedValue(null);
     await expect(service.findOne('missing')).rejects.toThrow(NotFoundException);
   });
+
+  it('checkRate flags price hikes and recommends cheaper vendor', async () => {
+    prisma.product.findFirst.mockResolvedValue({
+      id: 'p1',
+      name: 'Badam Giri',
+      unit: 'kg',
+      latestPrice: 1000,
+    });
+    prisma.purchase.findMany.mockResolvedValue([
+      { unitPrice: 950, unit: 'kg', purchaseDate: new Date(), vendor: { id: 'v1', name: 'Sonu' } },
+      { unitPrice: 1000, unit: 'kg', purchaseDate: new Date(), vendor: { id: 'v2', name: 'Rama' } },
+    ]);
+
+    const res = await service.checkRate('p1', 1100);
+    expect(res.isHike).toBe(true);
+    expect(res.deltaAmount).toBe(100);
+    expect(res.deltaPercent).toBe(10);
+    expect(res.cheapestVendorName).toBe('Sonu');
+    expect(res.alertMessage).toContain('+10%');
+  });
 });

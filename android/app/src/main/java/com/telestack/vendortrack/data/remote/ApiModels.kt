@@ -250,6 +250,9 @@ data class PurchaseDto(
     val unit: String? = null,
     val unitPrice: Double? = null,
     val totalPrice: Double? = null,
+    val rawRateText: String? = null,
+    val discountNote: String? = null,
+    val gstPercent: Double? = null,
     val purchaseDate: String,
     val notes: String? = null,
     val createdBy: NamedRefDto? = null,
@@ -267,6 +270,9 @@ data class CreatePurchaseRequest(
     val quantity: Double? = null,
     val unit: String? = null,
     val unitPrice: Double? = null,
+    val gstPercent: Double? = null,
+    val discountNote: String? = null,
+    val rawRateText: String? = null,
     val purchaseDate: String? = null,
     val notes: String? = null,
     val clientMutationId: String
@@ -278,6 +284,9 @@ data class UpdatePurchaseRequest(
     val quantity: Double? = null,
     val unit: String? = null,
     val unitPrice: Double? = null,
+    val gstPercent: Double? = null,
+    val discountNote: String? = null,
+    val rawRateText: String? = null,
     val purchaseDate: String? = null,
     val notes: String? = null
 )
@@ -359,4 +368,103 @@ data class SyncPullResponse(
     val products: List<ProductDto>,
     val purchases: List<PurchaseDto>,
     val orders: List<OrderDto>
+)
+
+data class RateCheckDto(
+    val productId: String,
+    val productName: String,
+    val proposedPrice: Double,
+    val previousPrice: Double? = null,
+    val deltaAmount: Double? = null,
+    val deltaPercent: Double? = null,
+    val isHike: Boolean = false,
+    val cheapestVendorId: String? = null,
+    val cheapestVendorName: String? = null,
+    val cheapestPrice: Double? = null,
+    val alertMessage: String? = null
+)
+
+data class SearchProductHit(
+    val id: String,
+    val name: String,
+    val unit: String = "pcs",
+    val latestPrice: Double? = null,
+    val latestUnit: String? = null
+)
+
+data class SearchVendorHit(
+    val id: String,
+    val name: String,
+    val phone: String? = null
+)
+
+data class SearchPurchaseHit(
+    val id: String,
+    val recordType: String = "PURCHASE",
+    val billNumber: String? = null,
+    val unitPrice: Double? = null,
+    val purchaseDate: String,
+    val product: NamedRefDto? = null,
+    val vendor: NamedRefDto? = null
+)
+
+data class SearchOrderHit(
+    val id: String,
+    val orderNumber: String,
+    val status: String,
+    val orderDate: String,
+    val vendor: NamedRefDto? = null
+)
+
+data class GlobalSearchDto(
+    val products: List<SearchProductHit> = emptyList(),
+    val vendors: List<SearchVendorHit> = emptyList(),
+    val purchases: List<SearchPurchaseHit> = emptyList(),
+    val orders: List<SearchOrderHit> = emptyList()
+)
+
+data class AuditLogDto(
+    val id: String,
+    val action: String,
+    val entityType: String,
+    val entityId: String,
+    val summary: String,
+    val createdAt: String,
+    val actor: NamedRefDto? = null
+)
+
+data class TrashPurchaseDto(
+    val id: String,
+    val billNumber: String? = null,
+    val unitPrice: Double? = null,
+    val deletedAt: String,
+    val product: NamedRefDto? = null,
+    val vendor: NamedRefDto? = null
+)
+
+data class TrashOrderDto(
+    val id: String,
+    val orderNumber: String,
+    val deletedAt: String,
+    val vendor: NamedRefDto? = null
+)
+
+data class TrashVendorDto(
+    val id: String,
+    val name: String,
+    val deletedAt: String
+)
+
+data class TrashProductDto(
+    val id: String,
+    val name: String,
+    val unit: String = "pcs",
+    val deletedAt: String
+)
+
+data class TrashResponseDto(
+    val purchases: List<TrashPurchaseDto> = emptyList(),
+    val orders: List<TrashOrderDto> = emptyList(),
+    val vendors: List<TrashVendorDto> = emptyList(),
+    val products: List<TrashProductDto> = emptyList()
 )

@@ -78,6 +78,7 @@ model User {
   receiptsCreated   OrderReceipt[] @relation("ReceiptCreatedBy")
   importJobs        ImportJob[]
   attachments       Attachment[]
+  auditLogs         AuditLog[]
 
   @@index([isActive])
 }
@@ -171,6 +172,9 @@ model Purchase {
   unit             String?
   unitPrice        Decimal?  @db.Decimal(12, 2)
   totalPrice       Decimal?  @db.Decimal(14, 2)
+  rawRateText      String?
+  discountNote     String?
+  gstPercent       Decimal?  @db.Decimal(5, 2)
   purchaseDate     DateTime  @default(now())
   notes            String?
 
@@ -319,4 +323,20 @@ model ImportJob {
 
   @@index([createdById])
   @@index([status])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  action     String
+  entityType String
+  entityId   String
+  summary    String
+  actorId    String?
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, createdAt])
+  @@index([actorId])
+  @@index([createdAt])
 }

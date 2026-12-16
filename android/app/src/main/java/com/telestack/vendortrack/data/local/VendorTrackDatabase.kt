@@ -15,7 +15,7 @@ import androidx.room.RoomDatabase
         AttachmentEntity::class,
         PendingMutationEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class VendorTrackDatabase : RoomDatabase() {

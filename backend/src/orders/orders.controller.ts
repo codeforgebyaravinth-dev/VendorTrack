@@ -30,19 +30,44 @@ import { OrdersService } from './orders.service';
 export class OrdersController {
   constructor(private readonly ordersService: OrdersService) {}
 
+  @Get('summary')
+  @RequirePermissions('canView')
+  getSummary() {
+    return this.ordersService.getSummary();
+  }
+
   @Get()
   @RequirePermissions('canView')
   @ApiQuery({ name: 'status', required: false, enum: OrderStatus })
   @ApiQuery({ name: 'vendorId', required: false })
   @ApiQuery({ name: 'entryMode', required: false, enum: EntryMode })
   @ApiQuery({ name: 'search', required: false })
+  @ApiQuery({ name: 'overdueOnly', required: false })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiQuery({ name: 'paginated', required: false })
   findAll(
     @Query('status') status?: OrderStatus,
     @Query('vendorId') vendorId?: string,
     @Query('entryMode') entryMode?: EntryMode,
     @Query('search') search?: string,
+    @Query('overdueOnly') overdueOnly?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('paginated') paginated?: string,
   ) {
-    return this.ordersService.findAll({ status, vendorId, entryMode, search });
+    const query = {
+      status,
+      vendorId,
+      entryMode,
+      search,
+      overdueOnly: overdueOnly === 'true',
+      page: page ? Number(page) : undefined,
+      limit: limit ? Number(limit) : undefined,
+    };
+    return paginated === 'true'
+      ? this.ordersService.findAllPaginated(query)
+      : this.ordersService.findAll(query);
   }
 
   @Get(':id')
@@ -81,13 +106,13 @@ export class OrdersController {
 
   @Patch(':id/cancel')
   @RequirePermissions('canCreateOrder')
-  cancel(@Param('id') id: string) {
-    return this.ordersService.cancel(id);
+  cancel(@Param('id') id: string, @CurrentUser() user: User) {
+    return this.ordersService.cancel(id, user.id);
   }
 
   @Delete(':id')
   @RequirePermissions('canCreateOrder')
-  remove(@Param('id') id: string) {
-    return this.ordersService.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: User) {
+    return this.ordersService.remove(id, user.id);
   }
 }

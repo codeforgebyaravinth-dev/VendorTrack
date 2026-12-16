@@ -40,6 +40,9 @@ export class PurchasesController {
   @ApiQuery({ name: 'needsDetails', required: false })
   @ApiQuery({ name: 'fromDate', required: false })
   @ApiQuery({ name: 'toDate', required: false })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiQuery({ name: 'paginated', required: false })
   findAll(
     @Query('search') search?: string,
     @Query('vendorId') vendorId?: string,
@@ -50,8 +53,11 @@ export class PurchasesController {
     @Query('needsDetails') needsDetails?: string,
     @Query('fromDate') fromDate?: string,
     @Query('toDate') toDate?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('paginated') paginated?: string,
   ) {
-    return this.purchasesService.findAll({
+    const query = {
       search,
       vendorId,
       productId,
@@ -61,7 +67,12 @@ export class PurchasesController {
       needsDetails: needsDetails === 'true',
       fromDate,
       toDate,
-    });
+      page: page ? Number(page) : undefined,
+      limit: limit ? Number(limit) : undefined,
+    };
+    return paginated === 'true'
+      ? this.purchasesService.findAllPaginated(query)
+      : this.purchasesService.findAll(query);
   }
 
   @Get(':id')

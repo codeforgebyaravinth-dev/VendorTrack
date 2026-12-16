@@ -2,7 +2,13 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { AuditService } from '../audit/audit.service';
+import {
+  buildPaginatedResult,
+  normalizePagination,
+} from '../common/pagination.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { CreateVendorDto, UpdateVendorDto } from './dto/vendor.dto';
@@ -12,6 +18,7 @@ export class VendorsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimeService,
+    @Optional() private readonly auditService?: AuditService,
   ) {}
 
   /**
@@ -26,10 +33,10 @@ export class VendorsService {
         ...(cleanSearch
           ? {
               OR: [
-                { name: { contains: cleanSearch, mode: 'insensitive' } },
-                { phone: { contains: cleanSearch, mode: 'insensitive' } },
-                { address: { contains: cleanSearch, mode: 'insensitive' } },
-                { gstNumber: { contains: cleanSearch, mode: 'insensitive' } },
+                { name: { contains: cleanSearch, mode: 'insensitive' as const } },
+                { phone: { contains: cleanSearch, mode: 'insensitive' as const } },
+                { address: { contains: cleanSearch, mode: 'insensitive' as const } },
+                { gstNumber: { contains: cleanSearch, mode: 'insensitive' as const } },
               ],
             }
           : {}),
@@ -47,6 +54,22 @@ export class VendorsService {
 
     return vendors.sort((a, b) =>
       a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
+    );
+  }
+
+  async findAllPaginated(
+    search?: string,
+    activeOnly = false,
+    pageRaw?: number,
+    limitRaw?: number,
+  ) {
+    const sorted = await this.findAll(search, activeOnly);
+    const { page, limit, skip } = normalizePagination(pageRaw, limitRaw);
+    return buildPaginatedResult(
+      sorted.slice(skip, skip + limit),
+      sorted.length,
+      page,
+      limit,
     );
   }
 
@@ -148,7 +171,7 @@ export class VendorsService {
     };
   }
 
-  async create(dto: CreateVendorDto) {
+  async create(dto: CreateVendorDto, actorId?: string) {
     const trimmedName = dto.name.trim();
     const existing = await this.prisma.vendor.findFirst({
       where: {
@@ -172,6 +195,13 @@ export class VendorsService {
         notes: dto.notes?.trim() || null,
       },
     });
+    await this.auditService?.record({
+      action: 'CREATE',
+      entityType: 'VENDOR',
+      entityId: vendor.id,
+      summary: `Added vendor "${vendor.name}"`,
+      actorId,
+    });
     await this.realtime.publishCompanyEvent('catalog.updated', {
       entity: 'vendor',
       id: vendor.id,
@@ -179,7 +209,7 @@ export class VendorsService {
     return vendor;
   }
 
-  async update(id: string, dto: UpdateVendorDto) {
+  async update(id: string, dto: UpdateVendorDto, actorId?: string) {
     await this.findOne(id);
     if (dto.name !== undefined) {
       const trimmedName = dto.name.trim();
@@ -213,6 +243,13 @@ export class VendorsService {
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
       },
     });
+    await this.auditService?.record({
+      action: 'UPDATE',
+      entityType: 'VENDOR',
+      entityId: id,
+      summary: `Updated vendor "${updated.name}"`,
+      actorId,
+    });
     await this.realtime.publishCompanyEvent('catalog.updated', {
       entity: 'vendor',
       id,
@@ -220,11 +257,18 @@ export class VendorsService {
     return updated;
   }
 
-  async remove(id: string) {
-    await this.findOne(id);
+  async remove(id: string, actorId?: string) {
+    const existing = await this.findOne(id);
     await this.prisma.vendor.update({
       where: { id },
       data: { deletedAt: new Date(), isActive: false },
+    });
+    await this.auditService?.record({
+      action: 'DELETE',
+      entityType: 'VENDOR',
+      entityId: id,
+      summary: `Moved vendor "${existing.name}" to trash`,
+      actorId,
     });
     await this.realtime.publishCompanyEvent('catalog.updated', {
       entity: 'vendor',

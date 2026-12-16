@@ -19,6 +19,7 @@ import com.telestack.vendortrack.data.local.ProductEntity
 import com.telestack.vendortrack.data.local.PurchaseEntity
 import com.telestack.vendortrack.data.local.VendorEntity
 import com.telestack.vendortrack.data.local.VendorTrackDatabase
+import com.telestack.vendortrack.data.remote.AuditLogDto
 import com.telestack.vendortrack.data.remote.ChangePasswordRequest
 import com.telestack.vendortrack.data.remote.CreateOrderItemRequest
 import com.telestack.vendortrack.data.remote.CreateOrderRequest
@@ -26,12 +27,20 @@ import com.telestack.vendortrack.data.remote.CreateProductRequest
 import com.telestack.vendortrack.data.remote.CreatePurchaseRequest
 import com.telestack.vendortrack.data.remote.CreateUserRequest
 import com.telestack.vendortrack.data.remote.CreateVendorRequest
+import com.telestack.vendortrack.data.remote.GlobalSearchDto
 import com.telestack.vendortrack.data.remote.LoginRequest
+import com.telestack.vendortrack.data.remote.NamedRefDto
+import com.telestack.vendortrack.data.remote.RateCheckDto
 import com.telestack.vendortrack.data.remote.ReceiveOrderItemRequest
 import com.telestack.vendortrack.data.remote.ReceiveOrderRequest
 import com.telestack.vendortrack.data.remote.ResetPasswordRequest
+import com.telestack.vendortrack.data.remote.SearchOrderHit
+import com.telestack.vendortrack.data.remote.SearchProductHit
+import com.telestack.vendortrack.data.remote.SearchPurchaseHit
+import com.telestack.vendortrack.data.remote.SearchVendorHit
 import com.telestack.vendortrack.data.remote.SessionStore
 import com.telestack.vendortrack.data.remote.StaffDetailDto
+import com.telestack.vendortrack.data.remote.TrashResponseDto
 import com.telestack.vendortrack.data.remote.UpdateOrderRequest
 import com.telestack.vendortrack.data.remote.UpdateProductRequest
 import com.telestack.vendortrack.data.remote.UpdatePurchaseRequest
@@ -115,6 +124,8 @@ class VendorTrackViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     val adminUsers = MutableStateFlow<List<UserDto>>(emptyList())
+    val auditLogs = MutableStateFlow<List<AuditLogDto>>(emptyList())
+    val trashData = MutableStateFlow<TrashResponseDto?>(null)
 
     init {
         if (session.isDemoMode) {
@@ -293,13 +304,16 @@ class VendorTrackViewModel(app: Application) : AndroidViewModel(app) {
         notes: String?,
         photoUri: Uri?,
         recordType: String = "PURCHASE",
-        billNumber: String? = null
+        billNumber: String? = null,
+        gstPercent: Double? = null,
+        discountNote: String? = null
     ) {
         viewModelScope.launch {
             if (isDemoMode.value) {
                 val id = "pur-${UUID.randomUUID()}"
                 val nowIso = Instant.now().toString()
-                val total = if (quantity != null && unitPrice != null) quantity * unitPrice else null
+                val gstFactor = 1.0 + ((gstPercent ?: 0.0) / 100.0)
+                val total = if (quantity != null && unitPrice != null) quantity * unitPrice * gstFactor else null
                 var attCount = 0
                 if (photoUri != null) {
                     saveDemoPhoto(photoUri, purchaseId = id)
@@ -320,6 +334,8 @@ class VendorTrackViewModel(app: Application) : AndroidViewModel(app) {
                         unit = if (entryMode == "ITEM_WISE") (unit ?: product?.unit) else null,
                         unitPrice = if (entryMode == "ITEM_WISE") unitPrice else null,
                         totalPrice = total,
+                        discountNote = discountNote?.takeIf { it.isNotBlank() },
+                        gstPercent = gstPercent,
                         purchaseDate = nowIso.take(10),
                         notes = notes?.takeIf { it.isNotBlank() },
                         createdByName = currentUser.value?.fullName,
@@ -352,6 +368,8 @@ class VendorTrackViewModel(app: Application) : AndroidViewModel(app) {
                 quantity = if (entryMode == "ITEM_WISE") quantity else null,
                 unit = if (entryMode == "ITEM_WISE") (unit ?: product?.unit) else null,
                 unitPrice = if (entryMode == "ITEM_WISE") unitPrice else null,
+                gstPercent = gstPercent,
+                discountNote = discountNote?.takeIf { it.isNotBlank() },
                 purchaseDate = Instant.now().toString(),
                 notes = notes?.takeIf { it.isNotBlank() },
                 clientMutationId = UUID.randomUUID().toString()
@@ -1127,6 +1145,110 @@ class VendorTrackViewModel(app: Application) : AndroidViewModel(app) {
             runCatching {
                 VendorTrackApi.create(session).changePassword(ChangePasswordRequest(current, next))
                 infoMessage.value = "Password changed"
+            }.onFailure { errorMessage.value = it.message }
+        }
+    }
+
+    suspend fun globalSearch(rawQuery: String): GlobalSearchDto {
+        val trimmed = rawQuery.trim()
+        if (trimmed.isBlank()) return GlobalSearchDto()
+        if (!isDemoMode.value) {
+            val remote = runCatching { VendorTrackApi.create(session).globalSearch(trimmed) }.getOrNull()
+            if (remote != null) return remote
+        }
+        val q = trimmed.removePrefix("#").trim()
+        val browseAll = trimmed == "#"
+        val prodHits = products.value.filter {
+            browseAll || q.isBlank() || it.name.contains(q, true) || (it.brandName ?: "").contains(q, true) || (it.sku ?: "").contains(q, true)
+        }.take(8).map { SearchProductHit(it.id, it.name, it.unit, it.latestPrice, it.latestUnit) }
+
+        val vendHits = vendors.value.filter {
+            browseAll || q.isBlank() || it.name.contains(q, true) || (it.phone ?: "").contains(q, true)
+        }.take(8).map { SearchVendorHit(it.id, it.name, it.phone) }
+
+        val purHits = purchases.value.filter {
+            browseAll || q.isBlank() || listOfNotNull(it.productName, it.vendorName, it.billNumber, it.notes).any { f -> f.contains(q, true) }
+        }.take(8).map {
+            SearchPurchaseHit(
+                id = it.id,
+                recordType = it.recordType,
+                billNumber = it.billNumber,
+                unitPrice = it.unitPrice,
+                purchaseDate = it.purchaseDate,
+                product = it.productName?.let { n -> NamedRefDto(it.productId ?: "", name = n) },
+                vendor = it.vendorName?.let { n -> NamedRefDto(it.vendorId ?: "", name = n) }
+            )
+        }
+
+        val ordHits = orders.value.filter {
+            browseAll || q.isBlank() || listOfNotNull(it.orderNumber, it.vendorName, it.itemsSummary).any { f -> f.contains(q, true) }
+        }.take(8).map {
+            SearchOrderHit(
+                id = it.id,
+                orderNumber = it.orderNumber,
+                status = it.status,
+                orderDate = it.orderDate,
+                vendor = it.vendorName?.let { n -> NamedRefDto(it.vendorId, name = n) }
+            )
+        }
+        return GlobalSearchDto(prodHits, vendHits, purHits, ordHits)
+    }
+
+    suspend fun checkRate(productId: String, unitPrice: Double): RateCheckDto? {
+        if (!isDemoMode.value) {
+            val remote = runCatching { VendorTrackApi.create(session).rateCheck(productId, unitPrice) }.getOrNull()
+            if (remote != null) return remote
+        }
+        val prod = products.value.find { it.id == productId } ?: return null
+        val prev = prod.latestPrice ?: return null
+        val delta = unitPrice - prev
+        val pct = if (prev > 0.0) (delta / prev) * 100.0 else 0.0
+        val isHike = delta > 0.01
+        return RateCheckDto(
+            productId = prod.id,
+            productName = prod.name,
+            proposedPrice = unitPrice,
+            previousPrice = prev,
+            deltaAmount = delta,
+            deltaPercent = pct,
+            isHike = isHike,
+            alertMessage = if (isHike) "₹%.2f (+%.1f%%) above latest ₹%.2f".format(delta, pct, prev) else null
+        )
+    }
+
+    fun loadAuditAndTrash() {
+        viewModelScope.launch {
+            if (isDemoMode.value) {
+                auditLogs.value = purchases.value.take(12).map { p ->
+                    AuditLogDto(
+                        id = "aud-${p.id}",
+                        action = "CREATE",
+                        entityType = "PURCHASE",
+                        entityId = p.id,
+                        summary = "${if (p.recordType == "ENQUIRY") "Enquiry" else "Purchase"}: ${p.productName ?: "Photo Slip"}${p.unitPrice?.let { " @ ₹$it" } ?: ""}",
+                        createdAt = p.updatedAt,
+                        actor = NamedRefDto("demo", fullName = p.createdByName ?: "Puneet Admin")
+                    )
+                }
+                trashData.value = TrashResponseDto()
+                return@launch
+            }
+            runCatching {
+                val api = VendorTrackApi.create(session)
+                auditLogs.value = api.listAuditLogs()
+                trashData.value = api.listTrash()
+            }.onFailure { errorMessage.value = it.message }
+        }
+    }
+
+    fun restoreTrashItem(entityType: String, id: String) {
+        viewModelScope.launch {
+            if (isDemoMode.value) return@launch
+            runCatching {
+                VendorTrackApi.create(session).restoreTrash(entityType, id)
+                infoMessage.value = "Restored $entityType cleanly"
+                refreshSync(silent = true)
+                loadAuditAndTrash()
             }.onFailure { errorMessage.value = it.message }
         }
     }

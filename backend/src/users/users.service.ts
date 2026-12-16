@@ -3,11 +3,13 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import { randomUUID } from 'crypto';
 import * as path from 'path';
 import { AttachmentsService } from '../attachments/attachments.service';
+import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { CreateUserDto, ResetPasswordDto, UpdateSelfProfileDto, UpdateUserDto } from './dto/user.dto';
@@ -48,6 +50,7 @@ export class UsersService {
     private readonly prisma: PrismaService,
     private readonly attachmentsService: AttachmentsService,
     private readonly realtime: RealtimeService,
+    @Optional() private readonly auditService?: AuditService,
   ) {}
 
   private serializeUser<
@@ -194,6 +197,13 @@ export class UsersService {
       select: USER_SELECT,
     });
 
+    await this.auditService?.record({
+      action: 'CREATE',
+      entityType: 'USER',
+      entityId: created.id,
+      summary: `Created staff account "${created.fullName}" (${created.email})`,
+    });
+
     await this.realtime.publishCompanyEvent('user.updated', {
       userId: created.id,
     });
@@ -282,6 +292,15 @@ export class UsersService {
         data: { revokedAt: new Date() },
       });
     }
+
+    await this.auditService?.record({
+      action: 'UPDATE',
+      entityType: 'USER',
+      entityId: id,
+      summary: dto.isActive === false
+        ? `Deactivated staff member "${updated.fullName}" & revoked tokens`
+        : `Updated permissions/profile for "${updated.fullName}"`,
+    });
 
     await this.realtime.publishCompanyEvent('user.updated', { userId: id });
     return this.serializeUser(updated);
@@ -428,6 +447,12 @@ export class UsersService {
     const result = await this.prisma.refreshToken.updateMany({
       where: { userId: id, revokedAt: null },
       data: { revokedAt: new Date() },
+    });
+    await this.auditService?.record({
+      action: 'STAFF_REVOKE',
+      entityType: 'USER',
+      entityId: id,
+      summary: `Revoked ${result.count} active device session(s) for "${existing.fullName}"`,
     });
     return { revokedCount: result.count, id };
   }

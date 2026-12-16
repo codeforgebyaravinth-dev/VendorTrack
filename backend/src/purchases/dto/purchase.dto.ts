@@ -9,6 +9,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Max,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -70,6 +71,23 @@ export class CreatePurchaseDto {
   @Min(0)
   totalPrice?: number;
 
+  @ApiPropertyOptional({ example: '165/- 1gm +2% CD' })
+  @IsOptional()
+  @IsString()
+  rawRateText?: string;
+
+  @ApiPropertyOptional({ example: '2% CD' })
+  @IsOptional()
+  @IsString()
+  discountNote?: string;
+
+  @ApiPropertyOptional({ example: 5 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  gstPercent?: number;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsDateString()
@@ -115,6 +133,23 @@ export class CreatePurchaseBillItemDto {
   @IsNumber()
   @Min(0)
   totalPrice?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  rawRateText?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  discountNote?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  gstPercent?: number;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -210,6 +245,23 @@ export class UpdatePurchaseDto {
 
   @ApiPropertyOptional()
   @IsOptional()
+  @IsString()
+  rawRateText?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  discountNote?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  gstPercent?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsDateString()
   purchaseDate?: string;
 
@@ -229,4 +281,7 @@ export interface PurchaseFilterQuery {
   needsDetails?: boolean;
   fromDate?: string;
   toDate?: string;
+  page?: number;
+  limit?: number;
+  paginated?: boolean;
 }

@@ -171,4 +171,8 @@ export interface OrderFilterQuery {
   vendorId?: string;
   entryMode?: EntryMode;
   search?: string;
+  overdueOnly?: boolean;
+  page?: number;
+  limit?: number;
+  paginated?: boolean;
 }

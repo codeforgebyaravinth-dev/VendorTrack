@@ -1,8 +1,9 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { createHash } from 'crypto';
 import JSZip from 'jszip';
 import { AttachmentsService } from '../attachments/attachments.service';
+import { AuditService } from '../audit/audit.service';
 import { AuthService } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -54,6 +55,7 @@ export class BackupService {
     private readonly attachmentsService: AttachmentsService,
     private readonly authService: AuthService,
     private readonly realtime: RealtimeService,
+    @Optional() private readonly auditService?: AuditService,
   ) {}
 
   async getSummary() {
@@ -558,6 +560,14 @@ export class BackupService {
       sessionUser,
       'web-dashboard',
     );
+
+    await this.auditService?.record({
+      action: 'BACKUP_RESTORE',
+      entityType: 'BACKUP',
+      entityId: actingUser.id,
+      summary: `Restored complete backup archive (${manifest.counts.purchases} purchases, ${manifest.counts.orders} orders, ${filesRestored} files)`,
+      actorId: actingUser.id,
+    });
 
     await this.realtime.publishCompanyEvent('backup.restored', {
       restoredAt: new Date().toISOString(),

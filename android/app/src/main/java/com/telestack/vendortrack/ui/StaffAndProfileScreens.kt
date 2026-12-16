@@ -493,7 +493,8 @@ fun StaffDetailScreen(
 fun MyProfileScreen(
     vm: VendorTrackViewModel,
     user: UserDto,
-    onOpenStaffDirectory: (() -> Unit)?
+    onOpenStaffDirectory: (() -> Unit)?,
+    onOpenAuditAndTrash: (() -> Unit)? = null
 ) {
     var phone by remember(user.id) { mutableStateOf(user.phone ?: "") }
     var address by remember(user.id) { mutableStateOf(user.address ?: "") }
@@ -534,6 +535,16 @@ fun MyProfileScreen(
                         Icon(Icons.Default.Group, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Manage Staff & Permissions", fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (onOpenAuditAndTrash != null) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = onOpenAuditAndTrash,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(46.dp)
+                    ) {
+                        Text("Activity Log & Recycle Bin", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -613,6 +624,125 @@ fun MyProfileScreen(
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = VtColors.Red700),
                     modifier = Modifier.fillMaxWidth().height(46.dp)
                 ) { Text("Sign Out", fontWeight = FontWeight.Bold) }
+            }
+        }
+    }
+}
+
+@Composable
+fun AuditAndTrashScreen(
+    vm: VendorTrackViewModel,
+    onBack: () -> Unit
+) {
+    val auditLogs by vm.auditLogs.collectAsState()
+    val trashData by vm.trashData.collectAsState()
+    var tab by remember { mutableIntStateOf(0) } // 0 = Activity Log, 1 = Recycle Bin
+
+    LaunchedEffect(Unit) { vm.loadAuditAndTrash() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(VtColors.Canvas)
+            .padding(horizontal = 16.dp)
+    ) {
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
+            Column {
+                Text("Activity & Recycle Bin", style = MaterialTheme.typography.titleLarge)
+                Text("Audit staff edits & restore deleted items", style = MaterialTheme.typography.bodySmall, color = VtColors.Slate500)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = tab == 0,
+                onClick = { tab = 0 },
+                shape = CircleShape,
+                label = { Text("Activity Log (${auditLogs.size})") }
+            )
+            FilterChip(
+                selected = tab == 1,
+                onClick = { tab = 1 },
+                shape = CircleShape,
+                label = { Text("Recycle Bin") }
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+
+        if (tab == 0) {
+            if (auditLogs.isEmpty()) {
+                EmptyStateCard("No Activity Yet", "Staff & admin changes appear here automatically.")
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(bottom = 24.dp)
+                ) {
+                    items(auditLogs, key = { it.id }) { log ->
+                        VtCard {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                StatusPill("${log.entityType} · ${log.action}", VtColors.Indigo700, VtColors.Indigo50)
+                                Text(log.createdAt.take(10), style = MaterialTheme.typography.labelSmall, color = VtColors.Slate500)
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(log.summary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text("By ${log.actor?.fullName ?: "System"}", style = MaterialTheme.typography.bodySmall, color = VtColors.Slate500)
+                        }
+                    }
+                }
+            }
+        } else {
+            val t = trashData
+            val emptyTrash = t == null || (t.purchases.isEmpty() && t.orders.isEmpty() && t.vendors.isEmpty() && t.products.isEmpty())
+            if (emptyTrash) {
+                EmptyStateCard("Recycle Bin Empty", "Deleted bills, orders, vendors, or items can be restored here.")
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(bottom = 24.dp)
+                ) {
+                    items(t!!.purchases, key = { "tp-${it.id}" }) { p ->
+                        VtCard {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("[Purchase] ${p.product?.name ?: "Photo Slip"}", fontWeight = FontWeight.SemiBold)
+                                    Text("${p.vendor?.name ?: "-"} ${p.billNumber?.let { "· #$it" } ?: ""}", style = MaterialTheme.typography.bodySmall, color = VtColors.Slate500)
+                                }
+                                TextButton(onClick = { vm.restoreTrashItem("PURCHASE", p.id) }) { Text("Restore") }
+                            }
+                        }
+                    }
+                    items(t.orders, key = { "to-${it.id}" }) { o ->
+                        VtCard {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("[Order] ${o.orderNumber}", fontWeight = FontWeight.SemiBold)
+                                    Text(o.vendor?.name ?: "-", style = MaterialTheme.typography.bodySmall, color = VtColors.Slate500)
+                                }
+                                TextButton(onClick = { vm.restoreTrashItem("ORDER", o.id) }) { Text("Restore") }
+                            }
+                        }
+                    }
+                    items(t.vendors, key = { "tv-${it.id}" }) { v ->
+                        VtCard {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("[Vendor] ${v.name}", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { vm.restoreTrashItem("VENDOR", v.id) }) { Text("Restore") }
+                            }
+                        }
+                    }
+                    items(t.products, key = { "tpr-${it.id}" }) { pr ->
+                        VtCard {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("[Item] ${pr.name}", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { vm.restoreTrashItem("PRODUCT", pr.id) }) { Text("Restore") }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

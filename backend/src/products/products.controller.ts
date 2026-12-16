@@ -10,6 +10,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { User } from '@prisma/client';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
@@ -50,17 +52,37 @@ export class ProductsController {
   @RequirePermissions('canView')
   @ApiQuery({ name: 'search', required: false })
   @ApiQuery({ name: 'activeOnly', required: false })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiQuery({ name: 'paginated', required: false })
   findAll(
     @Query('search') search?: string,
     @Query('activeOnly') activeOnly?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('paginated') paginated?: string,
   ) {
-    return this.productsService.findAll(search, activeOnly === 'true');
+    return paginated === 'true'
+      ? this.productsService.findAllPaginated(
+          search,
+          activeOnly === 'true',
+          Number(page) || 1,
+          Number(limit) || 50,
+        )
+      : this.productsService.findAll(search, activeOnly === 'true');
   }
 
   @Get(':id')
   @RequirePermissions('canView')
   findOne(@Param('id') id: string) {
     return this.productsService.findOne(id);
+  }
+
+  @Get(':id/rate-check')
+  @RequirePermissions('canView')
+  @ApiQuery({ name: 'unitPrice', required: true })
+  rateCheck(@Param('id') id: string, @Query('unitPrice') unitPrice: string) {
+    return this.productsService.checkRate(id, Number(unitPrice));
   }
 
   @Get(':id/price-history')
@@ -77,19 +99,23 @@ export class ProductsController {
 
   @Post()
   @RequirePermissions('canManageCatalog')
-  create(@Body() dto: CreateProductDto) {
-    return this.productsService.create(dto);
+  create(@Body() dto: CreateProductDto, @CurrentUser() user: User) {
+    return this.productsService.create(dto, user.id);
   }
 
   @Patch(':id')
   @RequirePermissions('canManageCatalog')
-  update(@Param('id') id: string, @Body() dto: UpdateProductDto) {
-    return this.productsService.update(id, dto);
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateProductDto,
+    @CurrentUser() user: User,
+  ) {
+    return this.productsService.update(id, dto, user.id);
   }
 
   @Delete(':id')
   @RequirePermissions('canManageCatalog')
-  remove(@Param('id') id: string) {
-    return this.productsService.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: User) {
+    return this.productsService.remove(id, user.id);
   }
 }

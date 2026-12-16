@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { PackageCheck, PlusCircle, Search, ShoppingCart } from 'lucide-react';
+import { AlertCircle, Camera, PackageCheck, PlusCircle, Search, ShoppingCart } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
-import { Order, OverviewSearchResult, User } from '@/lib/types';
+import { Order, OrderSummary, OverviewSearchResult, User } from '@/lib/types';
 
 export function OverviewPanel({
   user,
@@ -21,6 +21,13 @@ export function OverviewPanel({
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<OverviewSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
+  const [summary, setSummary] = useState<OrderSummary | null>(null);
+
+  useEffect(() => {
+    apiFetch<OrderSummary>('/orders/summary')
+      .then(setSummary)
+      .catch(() => undefined);
+  }, [orders.length]);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -145,6 +152,29 @@ export function OverviewPanel({
           </button>
         )}
       </div>
+
+      {summary && (summary.overdueCount > 0 || summary.untaggedSlipsCount > 0) && (
+        <div className="flex flex-wrap gap-2">
+          {summary.overdueCount > 0 && (
+            <button
+              onClick={() => onNavigate('orders')}
+              className="inline-flex items-center gap-1.5 border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-800 hover:bg-red-100"
+            >
+              <AlertCircle className="h-3.5 w-3.5" />
+              {summary.overdueCount} Overdue Order{summary.overdueCount > 1 ? 's' : ''} Need Follow-up
+            </button>
+          )}
+          {summary.untaggedSlipsCount > 0 && (
+            <button
+              onClick={() => onNavigate('purchases')}
+              className="inline-flex items-center gap-1.5 border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-100"
+            >
+              <Camera className="h-3.5 w-3.5" />
+              {summary.untaggedSlipsCount} Photo Slip{summary.untaggedSlipsCount > 1 ? 's' : ''} Pending Details
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Pending / Partially Received Orders */}
       <div className="vt-card p-6">

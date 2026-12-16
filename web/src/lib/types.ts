@@ -153,6 +153,9 @@ export interface Purchase {
   unit?: string | null;
   unitPrice?: string | number | null;
   totalPrice?: string | number | null;
+  rawRateText?: string | null;
+  discountNote?: string | null;
+  gstPercent?: string | number | null;
   purchaseDate: string;
   notes?: string | null;
   attachments: Attachment[];
@@ -224,4 +227,87 @@ export interface StorageStats {
     purchases: number;
     orders: number;
   };
+}
+
+export interface OrderSummary {
+  openCount: number;
+  overdueCount: number;
+  partialCount: number;
+  receivedTodayCount: number;
+  untaggedSlipsCount: number;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  summary: string;
+  createdAt: string;
+  actor?: { id: string; fullName: string; email: string } | null;
+}
+
+export interface TrashResponse {
+  purchases: Array<{
+    id: string;
+    recordType?: PurchaseRecordType;
+    billNumber?: string | null;
+    unitPrice?: string | number | null;
+    unit?: string | null;
+    purchaseDate: string;
+    deletedAt: string;
+    notes?: string | null;
+    vendor?: { id: string; name: string } | null;
+    product?: { id: string; name: string } | null;
+  }>;
+  orders: Array<{
+    id: string;
+    orderNumber: string;
+    status: OrderStatus;
+    orderDate: string;
+    deletedAt: string;
+    vendor: { id: string; name: string };
+  }>;
+  vendors: Array<{
+    id: string;
+    name: string;
+    phone?: string | null;
+    deletedAt: string;
+  }>;
+  products: Array<{
+    id: string;
+    name: string;
+    unit: string;
+    latestPrice?: string | number | null;
+    deletedAt: string;
+  }>;
+}
+
+export interface GlobalSearchResult {
+  products: Array<{
+    id: string;
+    name: string;
+    unit: string;
+    latestPrice: number | null;
+    latestUnit?: string | null;
+    brand?: { name: string } | null;
+  }>;
+  vendors: Array<{ id: string; name: string; phone?: string | null }>;
+  purchases: Array<{
+    id: string;
+    recordType?: PurchaseRecordType;
+    billNumber?: string | null;
+    unitPrice?: string | number | null;
+    unit?: string | null;
+    purchaseDate: string;
+    product?: { id: string; name: string } | null;
+    vendor?: { id: string; name: string } | null;
+  }>;
+  orders: Array<{
+    id: string;
+    orderNumber: string;
+    status: OrderStatus;
+    orderDate: string;
+    vendor: { id: string; name: string };
+  }>;
 }

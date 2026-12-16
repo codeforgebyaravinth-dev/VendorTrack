@@ -2,7 +2,13 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { AuditService } from '../audit/audit.service';
+import {
+  buildPaginatedResult,
+  normalizePagination,
+} from '../common/pagination.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import {
@@ -16,6 +22,7 @@ export class ProductsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimeService,
+    @Optional() private readonly auditService?: AuditService,
   ) {}
 
   findAllBrands() {
@@ -42,26 +49,30 @@ export class ProductsService {
     return this.prisma.brand.create({ data: { name } });
   }
 
-  async findAll(search?: string, activeOnly = false) {
+  private buildProductWhere(search?: string, activeOnly = false) {
     const cleanSearch = (search || '').trim().replace(/^#+/, '').trim();
-    return this.prisma.product.findMany({
-      where: {
-        deletedAt: null,
-        ...(activeOnly ? { isActive: true } : {}),
-        ...(cleanSearch
-          ? {
-              OR: [
-                { name: { contains: cleanSearch, mode: 'insensitive' } },
-                { sku: { contains: cleanSearch, mode: 'insensitive' } },
-                {
-                  brand: {
-                    name: { contains: cleanSearch, mode: 'insensitive' },
-                  },
+    return {
+      deletedAt: null,
+      ...(activeOnly ? { isActive: true } : {}),
+      ...(cleanSearch
+        ? {
+            OR: [
+              { name: { contains: cleanSearch, mode: 'insensitive' as const } },
+              { sku: { contains: cleanSearch, mode: 'insensitive' as const } },
+              {
+                brand: {
+                  name: { contains: cleanSearch, mode: 'insensitive' as const },
                 },
-              ],
-            }
-          : {}),
-      },
+              },
+            ],
+          }
+        : {}),
+    };
+  }
+
+  async findAll(search?: string, activeOnly = false) {
+    return this.prisma.product.findMany({
+      where: this.buildProductWhere(search, activeOnly),
       include: {
         brand: true,
         latestVendor: { select: { id: true, name: true } },
@@ -69,6 +80,31 @@ export class ProductsService {
       },
       orderBy: { name: 'asc' },
     });
+  }
+
+  async findAllPaginated(
+    search?: string,
+    activeOnly = false,
+    pageRaw?: number,
+    limitRaw?: number,
+  ) {
+    const where = this.buildProductWhere(search, activeOnly);
+    const { page, limit, skip } = normalizePagination(pageRaw, limitRaw);
+    const [items, total] = await Promise.all([
+      this.prisma.product.findMany({
+        where,
+        include: {
+          brand: true,
+          latestVendor: { select: { id: true, name: true } },
+          _count: { select: { purchases: { where: { deletedAt: null } } } },
+        },
+        orderBy: { name: 'asc' },
+        skip,
+        take: limit,
+      }),
+      this.prisma.product.count({ where }),
+    ]);
+    return buildPaginatedResult(items, total, page, limit);
   }
 
   /**
@@ -208,7 +244,51 @@ export class ProductsService {
     );
   }
 
-  async create(dto: CreateProductDto) {
+  async checkRate(id: string, proposedPrice: number) {
+    if (!Number.isFinite(proposedPrice) || proposedPrice < 0) {
+      throw new BadRequestException('Provide a valid non-negative unitPrice');
+    }
+    const product = await this.findOne(id);
+    const comparison = await this.getVendorPriceComparison(id);
+
+    const previousPrice =
+      product.latestPrice !== null ? Number(product.latestPrice) : null;
+    const cheapest = comparison.length > 0 ? comparison[0] : null;
+    const deltaAmount =
+      previousPrice !== null
+        ? Number((proposedPrice - previousPrice).toFixed(2))
+        : null;
+    const deltaPercent =
+      previousPrice !== null && previousPrice > 0 && deltaAmount !== null
+        ? Number(((deltaAmount / previousPrice) * 100).toFixed(1))
+        : null;
+    const isHike = deltaAmount !== null && deltaAmount > 0.01;
+    const hasCheaperVendor =
+      cheapest !== null && proposedPrice > cheapest.latestPrice + 0.01;
+
+    let alertMessage: string | null = null;
+    if (isHike && previousPrice !== null) {
+      alertMessage = `₹${deltaAmount?.toFixed(2)} (+${deltaPercent}%) above latest rate (₹${previousPrice.toFixed(2)})`;
+    } else if (hasCheaperVendor && cheapest) {
+      alertMessage = `${cheapest.vendorName} recently offered ₹${cheapest.latestPrice.toFixed(2)}`;
+    }
+
+    return {
+      productId: product.id,
+      productName: product.name,
+      proposedPrice,
+      previousPrice,
+      deltaAmount,
+      deltaPercent,
+      isHike,
+      cheapestVendorId: cheapest?.vendorId ?? null,
+      cheapestVendorName: cheapest?.vendorName ?? null,
+      cheapestPrice: cheapest?.latestPrice ?? null,
+      alertMessage,
+    };
+  }
+
+  async create(dto: CreateProductDto, actorId?: string) {
     const trimmedName = dto.name.trim();
     const existing = await this.prisma.product.findFirst({
       where: {
@@ -231,6 +311,13 @@ export class ProductsService {
       },
       include: { brand: true },
     });
+    await this.auditService?.record({
+      action: 'CREATE',
+      entityType: 'PRODUCT',
+      entityId: product.id,
+      summary: `Added item "${product.name}"`,
+      actorId,
+    });
     await this.realtime.publishCompanyEvent('catalog.updated', {
       entity: 'product',
       id: product.id,
@@ -238,7 +325,7 @@ export class ProductsService {
     return product;
   }
 
-  async update(id: string, dto: UpdateProductDto) {
+  async update(id: string, dto: UpdateProductDto, actorId?: string) {
     await this.findOne(id);
     const brandId =
       dto.brandId !== undefined || dto.brandName !== undefined
@@ -257,6 +344,13 @@ export class ProductsService {
       },
       include: { brand: true },
     });
+    await this.auditService?.record({
+      action: 'UPDATE',
+      entityType: 'PRODUCT',
+      entityId: id,
+      summary: `Updated item "${updated.name}"`,
+      actorId,
+    });
     await this.realtime.publishCompanyEvent('catalog.updated', {
       entity: 'product',
       id,
@@ -264,11 +358,18 @@ export class ProductsService {
     return updated;
   }
 
-  async remove(id: string) {
-    await this.findOne(id);
+  async remove(id: string, actorId?: string) {
+    const existing = await this.findOne(id);
     await this.prisma.product.update({
       where: { id },
       data: { deletedAt: new Date(), isActive: false },
+    });
+    await this.auditService?.record({
+      action: 'DELETE',
+      entityType: 'PRODUCT',
+      entityId: id,
+      summary: `Moved item "${existing.name}" to trash`,
+      actorId,
     });
     await this.realtime.publishCompanyEvent('catalog.updated', {
       entity: 'product',

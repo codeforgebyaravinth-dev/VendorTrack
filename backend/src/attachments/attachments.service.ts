@@ -67,6 +67,19 @@ export class AttachmentsService implements OnModuleInit {
     if (!file) {
       throw new BadRequestException('File is required');
     }
+    const mime = (file.mimetype || '').toLowerCase();
+    const safeExt = /\.(jpe?g|png|webp|gif|heic|pdf)$/i.test(
+      file.originalname || '',
+    );
+    const isAllowed =
+      mime.startsWith('image/') ||
+      mime === 'application/pdf' ||
+      (mime === 'application/octet-stream' && safeExt);
+    if (!isAllowed) {
+      throw new BadRequestException(
+        'Only image files (JPG, PNG, WEBP) and PDFs are allowed',
+      );
+    }
     if (!purchaseId && !orderId && !receiptId) {
       throw new BadRequestException(
         'Provide at least one of purchaseId, orderId, or receiptId',

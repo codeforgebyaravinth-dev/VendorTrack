@@ -66,6 +66,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -310,7 +311,11 @@ fun OverviewScreen(
     val query by vm.overviewQuery.collectAsState()
     val results by vm.overviewResults.collectAsState()
     val orders by vm.orders.collectAsState()
+    val purchases by vm.purchases.collectAsState()
+    val today = java.time.LocalDate.now().toString()
     val openOrders = orders.filter { it.status == "ORDERED" || it.status == "PARTIALLY_RECEIVED" }
+    val overdueCount = openOrders.count { !it.expectedDate.isNullOrBlank() && it.expectedDate.take(10) < today }
+    val untaggedSlips = purchases.count { it.entryMode == "IMAGE_NOTE" && it.productId == null }
 
     LazyColumn(
         modifier = Modifier
@@ -410,6 +415,23 @@ fun OverviewScreen(
         }
 
         // 2x2 Quick Entry Grid
+        if (overdueCount > 0 || untaggedSlips > 0) {
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (overdueCount > 0) {
+                        item {
+                            StatusPill("$overdueCount Overdue Order${if (overdueCount > 1) "s" else ""}", VtColors.Red700, VtColors.Red50)
+                        }
+                    }
+                    if (untaggedSlips > 0) {
+                        item {
+                            StatusPill("$untaggedSlips Pending Photo Slip${if (untaggedSlips > 1) "s" else ""}", VtColors.Amber700, VtColors.Amber50)
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("QUICK ACTIONS", style = MaterialTheme.typography.labelLarge, color = VtColors.Slate500)
@@ -717,8 +739,8 @@ fun PurchasesScreen(
                 showAdd = false
                 onClearDraft()
             },
-            onSave = { mode, recType, billNo, vendor, product, qty, unit, price, notes, uri ->
-                vm.recordPurchase(mode, vendor, product, qty, unit, price, notes, uri, recType, billNo)
+            onSave = { mode, recType, billNo, gst, discount, vendor, product, qty, unit, price, notes, uri ->
+                vm.recordPurchase(mode, vendor, product, qty, unit, price, notes, uri, recType, billNo, gst, discount)
                 showAdd = false
                 onClearDraft()
             }
@@ -806,6 +828,12 @@ private fun PurchaseListCard(p: PurchaseEntity, onClick: () -> Unit) {
             p.billNumber?.let { bill ->
                 item { StatusPill("#$bill", VtColors.Slate700, VtColors.SurfaceAlt, VtColors.Border) }
             }
+            p.gstPercent?.let { g ->
+                item { StatusPill("GST ${g.toInt()}%", VtColors.Indigo700, VtColors.Indigo50) }
+            }
+            p.discountNote?.let { dn ->
+                item { StatusPill(dn, VtColors.Amber700, VtColors.Amber50) }
+            }
             if (p.attachmentCount > 0) {
                 item { StatusPill("${p.attachmentCount} Photo", VtColors.Slate700, VtColors.SurfaceAlt, VtColors.Border) }
             }
@@ -825,13 +853,15 @@ private fun NewPurchaseBottomSheet(
     products: List<ProductEntity>,
     draft: PurchaseDraftUi?,
     onDismiss: () -> Unit,
-    onSave: (String, String, String?, VendorEntity?, ProductEntity?, Double?, String?, Double?, String?, Uri?) -> Unit
+    onSave: (String, String, String?, Double?, String?, VendorEntity?, ProductEntity?, Double?, String?, Double?, String?, Uri?) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var mode by remember { mutableStateOf(draft?.entryMode ?: "ITEM_WISE") }
     var recordType by remember { mutableStateOf("PURCHASE") }
     var billNumber by remember { mutableStateOf("") }
+    var gstPercent by remember { mutableStateOf("") }
+    var discountNote by remember { mutableStateOf("") }
     var selectedVendor by remember { mutableStateOf(vendors.find { it.id == draft?.vendorId }) }
     var selectedProduct by remember { mutableStateOf(products.find { it.id == draft?.productId }) }
     var qty by remember { mutableStateOf(draft?.quantity ?: "") }
@@ -839,6 +869,16 @@ private fun NewPurchaseBottomSheet(
     var price by remember { mutableStateOf(draft?.unitPrice ?: "") }
     var notes by remember { mutableStateOf(draft?.notes ?: "") }
     var photoUri by remember { mutableStateOf<Uri?>(null) }
+    var rateCheck by remember { mutableStateOf<com.telestack.vendortrack.data.remote.RateCheckDto?>(null) }
+
+    LaunchedEffect(selectedProduct?.id, price) {
+        val pid = selectedProduct?.id
+        val pr = price.toDoubleOrNull()
+        rateCheck = if (pid != null && pr != null && pr > 0) {
+            kotlinx.coroutines.delay(250)
+            vm.checkRate(pid, pr)
+        } else null
+    }
 
     var showQuickVendor by remember { mutableStateOf(false) }
     var quickVendorName by remember { mutableStateOf("") }
@@ -1054,6 +1094,43 @@ private fun NewPurchaseBottomSheet(
                 singleLine = true
             )
 
+            rateCheck?.alertMessage?.let { alert ->
+                Surface(
+                    color = if (rateCheck?.isHike == true) VtColors.Amber50 else VtColors.Emerald50,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, (if (rateCheck?.isHike == true) VtColors.Amber700 else VtColors.Emerald700).copy(alpha = 0.3f))
+                ) {
+                    Text(
+                        text = alert,
+                        color = if (rateCheck?.isHike == true) VtColors.Amber700 else VtColors.Emerald700,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = gstPercent,
+                    onValueChange = { gstPercent = it },
+                    label = { Text("GST %") },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = vtTextFieldColors(),
+                    modifier = Modifier.weight(1f),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = discountNote,
+                    onValueChange = { discountNote = it },
+                    label = { Text("Discount / CD") },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = vtTextFieldColors(),
+                    modifier = Modifier.weight(1.4f),
+                    singleLine = true
+                )
+            }
+
             OutlinedTextField(
                 value = notes,
                 onValueChange = { notes = it },
@@ -1079,6 +1156,8 @@ private fun NewPurchaseBottomSheet(
                         mode,
                         recordType,
                         billNumber.takeIf { it.isNotBlank() },
+                        gstPercent.toDoubleOrNull(),
+                        discountNote.takeIf { it.isNotBlank() },
                         selectedVendor,
                         selectedProduct,
                         qty.toDoubleOrNull(),
@@ -1249,6 +1328,17 @@ fun PurchaseDetailScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 color = VtColors.Slate900
                             )
+                        }
+                    }
+                }
+                if (purchase.gstPercent != null || !purchase.discountNote.isNullOrBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        purchase.gstPercent?.let { g ->
+                            StatusPill("GST ${g}%", VtColors.Indigo700, VtColors.Indigo50)
+                        }
+                        purchase.discountNote?.let { dn ->
+                            StatusPill(dn, VtColors.Amber700, VtColors.Amber50)
                         }
                     }
                 }

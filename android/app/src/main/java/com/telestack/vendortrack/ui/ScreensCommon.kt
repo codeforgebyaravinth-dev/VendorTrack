@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,15 +33,19 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -440,6 +446,116 @@ fun <T> SimpleDropdown(
                         expanded = false
                     }
                 )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GlobalSearchBottomSheet(
+    vm: VendorTrackViewModel,
+    onDismiss: () -> Unit,
+    onOpenProduct: (String) -> Unit,
+    onOpenVendor: (String) -> Unit,
+    onOpenPurchase: (String) -> Unit,
+    onOpenOrder: (String) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf(com.telestack.vendortrack.data.remote.GlobalSearchDto()) }
+
+    LaunchedEffect(query) {
+        if (query.isBlank()) {
+            results = com.telestack.vendortrack.data.remote.GlobalSearchDto()
+        } else {
+            kotlinx.coroutines.delay(180)
+            results = vm.globalSearch(query)
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = VtColors.Surface,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("Quick Global Search", style = MaterialTheme.typography.titleLarge)
+            VtSearchBar(
+                query = query,
+                onQueryChange = { query = it },
+                placeholder = "Search items, vendors, #bill, #order..."
+            )
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(360.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (results.products.isNotEmpty()) {
+                    item { Text("ITEMS & LATEST RATES", style = MaterialTheme.typography.labelLarge, color = VtColors.Slate500) }
+                    items(results.products, key = { "p-${it.id}" }) { p ->
+                        VtCard(onClick = { onOpenProduct(p.id) }) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(p.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                Text(
+                                    p.latestPrice?.let { "₹%.2f/%s".format(it, p.latestUnit ?: p.unit) } ?: "No rate",
+                                    fontWeight = FontWeight.Bold,
+                                    color = VtColors.Emerald700
+                                )
+                            }
+                        }
+                    }
+                }
+                if (results.vendors.isNotEmpty()) {
+                    item { Text("VENDORS", style = MaterialTheme.typography.labelLarge, color = VtColors.Slate500) }
+                    items(results.vendors, key = { "v-${it.id}" }) { v ->
+                        VtCard(onClick = { onOpenVendor(v.id) }) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(v.name, fontWeight = FontWeight.SemiBold)
+                                Text(v.phone ?: "Vendor", style = MaterialTheme.typography.bodySmall, color = VtColors.Slate500)
+                            }
+                        }
+                    }
+                }
+                if (results.purchases.isNotEmpty()) {
+                    item { Text("PURCHASES & BILLS", style = MaterialTheme.typography.labelLarge, color = VtColors.Slate500) }
+                    items(results.purchases, key = { "pu-${it.id}" }) { pu ->
+                        VtCard(onClick = { onOpenPurchase(pu.id) }) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(pu.product?.name ?: "Photo Slip", fontWeight = FontWeight.SemiBold)
+                                    Text("${pu.vendor?.name ?: "-"} ${pu.billNumber?.let { "· #$it" } ?: ""}", style = MaterialTheme.typography.bodySmall, color = VtColors.Slate500)
+                                }
+                                Text(pu.unitPrice?.let { "₹%.2f".format(it) } ?: pu.purchaseDate.take(10), fontWeight = FontWeight.Bold, color = VtColors.Indigo700)
+                            }
+                        }
+                    }
+                }
+                if (results.orders.isNotEmpty()) {
+                    item { Text("ORDERS", style = MaterialTheme.typography.labelLarge, color = VtColors.Slate500) }
+                    items(results.orders, key = { "o-${it.id}" }) { o ->
+                        VtCard(onClick = { onOpenOrder(o.id) }) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(o.orderNumber, fontWeight = FontWeight.SemiBold)
+                                    Text(o.vendor?.name ?: "-", style = MaterialTheme.typography.bodySmall, color = VtColors.Slate500)
+                                }
+                                OrderStatusPill(o.status)
+                            }
+                        }
+                    }
+                }
+                if (query.isNotBlank() && results.products.isEmpty() && results.vendors.isEmpty() && results.purchases.isEmpty() && results.orders.isEmpty()) {
+                    item { EmptyStateCard("No Results", "Try another keyword or type # to browse.") }
+                }
             }
         }
     }

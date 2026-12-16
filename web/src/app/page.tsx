@@ -5,6 +5,7 @@ import { Centrifuge } from 'centrifuge';
 import {
   Archive,
   FileSpreadsheet,
+  History,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -12,6 +13,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
+  Search,
   ShieldCheck,
   ShoppingCart,
   Store,
@@ -20,9 +22,11 @@ import {
 } from 'lucide-react';
 import { AdminPanel } from '@/components/AdminPanel';
 import { AttachmentPreviewModal } from '@/components/AttachmentPreviewModal';
+import { AuditAndTrashPanel } from '@/components/AuditAndTrashPanel';
 import { BackupRestorePanel } from '@/components/BackupRestorePanel';
 import { BulkImportPanel } from '@/components/BulkImportPanel';
 import { CatalogPanel } from '@/components/CatalogPanel';
+import { GlobalSearchModal } from '@/components/GlobalSearchModal';
 import { MyProfilePanel } from '@/components/MyProfilePanel';
 import { OrderDraft, OrdersPanel } from '@/components/OrdersPanel';
 import { OverviewPanel } from '@/components/OverviewPanel';
@@ -43,6 +47,7 @@ type Tab =
   | 'catalog'
   | 'import'
   | 'admin'
+  | 'audit'
   | 'backup'
   | 'profile';
 
@@ -53,6 +58,7 @@ const VALID_TABS: Tab[] = [
   'catalog',
   'import',
   'admin',
+  'audit',
   'backup',
   'profile',
 ];
@@ -72,6 +78,18 @@ export default function HomePage() {
   const [loadingAuth, setLoadingAuth] = useState(true);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [searchModalOpen, setSearchModalOpen] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchModalOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const [email, setEmail] = useState('admin@vendortrack.local');
   const [password, setPassword] = useState('');
@@ -170,28 +188,131 @@ export default function HomePage() {
 
   useEffect(() => {
     if (!centrifugoToken) return;
+    let disposed = false;
+    let wsConnected = false;
+    let sseStarted = false;
+    let sseAbort: AbortController | null = null;
+    let sseReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const startSseFallback = () => {
+      if (disposed || wsConnected || sseStarted) return;
+      sseStarted = true;
+
+      const connectStream = async () => {
+        if (disposed || wsConnected) return;
+        const { accessToken } = getStoredTokens();
+        if (!accessToken) return;
+
+        sseAbort = new AbortController();
+        try {
+          const res = await fetch('/api/realtime', {
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              Accept: 'text/event-stream',
+            },
+            cache: 'no-store',
+            signal: sseAbort.signal,
+          });
+          if (!res.ok || !res.body) {
+            throw new Error(`SSE status ${res.status}`);
+          }
+
+          setRealtimeLive(true);
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
+
+          while (!disposed && !wsConnected) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const frames = buffer.split('\n\n');
+            buffer = frames.pop() ?? '';
+
+            for (const frame of frames) {
+              for (const line of frame.split('\n')) {
+                if (!line.startsWith('data:')) continue;
+                try {
+                  const evt = JSON.parse(line.slice(5).trim()) as {
+                    event?: string;
+                  };
+                  if (evt.event === 'connected') {
+                    setRealtimeLive(true);
+                  } else if (evt.event && evt.event !== 'ping') {
+                    loadData().catch(() => undefined);
+                  }
+                } catch {
+                  // ignore malformed keepalive frame
+                }
+              }
+            }
+          }
+        } catch {
+          // ignored when aborted or retrying
+        }
+
+        if (!disposed && !wsConnected) {
+          setRealtimeLive(false);
+          sseReconnectTimer = setTimeout(connectStream, 3000);
+        }
+      };
+
+      void connectStream();
+    };
+
     const configuredWs = process.env.NEXT_PUBLIC_CENTRIFUGO_WS_URL;
+    const host = window.location.hostname;
     const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const isLocalHost =
-      window.location.hostname === 'localhost' ||
-      window.location.hostname === '127.0.0.1';
-    const wsUrl =
-      configuredWs &&
-      configuredWs !== 'auto' &&
-      (!configuredWs.includes('localhost') || isLocalHost)
+    const codespaceMatch = host.match(/^(.*)-3000(\..+)$/);
+    const isLocalHost = host === 'localhost' || host === '127.0.0.1';
+
+    const wsUrl = codespaceMatch
+      ? `${wsProto}//${codespaceMatch[1]}-8000${codespaceMatch[2]}/connection/websocket`
+      : configuredWs &&
+          configuredWs !== 'auto' &&
+          (!configuredWs.includes('localhost') || isLocalHost)
         ? configuredWs
-        : `${wsProto}//${window.location.hostname}:8000/connection/websocket`;
+        : `${wsProto}//${host}:8000/connection/websocket`;
+
     const client = new Centrifuge(wsUrl, { token: centrifugoToken });
-    client.on('connected', () => setRealtimeLive(true));
-    client.on('disconnected', () => setRealtimeLive(false));
     const sub = client.newSubscription('company:updates');
     sub.on('publication', () => {
       loadData().catch(() => undefined);
     });
+
+    const fallbackTimer = setTimeout(() => {
+      if (!wsConnected) {
+        startSseFallback();
+      }
+    }, 1200);
+
+    client.on('connected', () => {
+      wsConnected = true;
+      sseAbort?.abort();
+      if (sseReconnectTimer) clearTimeout(sseReconnectTimer);
+      setRealtimeLive(true);
+    });
+    client.on('disconnected', () => {
+      wsConnected = false;
+      if (!sseStarted) {
+        setRealtimeLive(false);
+        startSseFallback();
+      }
+    });
+    client.on('error', () => {
+      if (!wsConnected) {
+        startSseFallback();
+      }
+    });
+
     sub.subscribe();
     client.connect();
 
     return () => {
+      disposed = true;
+      clearTimeout(fallbackTimer);
+      if (sseReconnectTimer) clearTimeout(sseReconnectTimer);
+      sseAbort?.abort();
       setRealtimeLive(false);
       sub.unsubscribe();
       client.disconnect();
@@ -325,6 +446,12 @@ export default function HomePage() {
       id: 'admin',
       label: 'Staff & Admin',
       icon: ShieldCheck,
+      visible: user.isAdmin,
+    },
+    {
+      id: 'audit',
+      label: 'Activity & Trash',
+      icon: History,
       visible: user.isAdmin,
     },
     {
@@ -545,8 +672,24 @@ export default function HomePage() {
           </div>
 
           <div className="flex items-center gap-2.5">
+            <button
+              onClick={() => setSearchModalOpen(true)}
+              className="hidden items-center gap-1.5 border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 md:inline-flex"
+              title="Global Search (Ctrl+K)"
+            >
+              <Search className="h-3.5 w-3.5 text-indigo-700" />
+              <span>Quick Find</span>
+              <kbd className="border border-slate-300 bg-white px-1 text-[10px]">Ctrl+K</kbd>
+            </button>
+            <button
+              onClick={() => setSearchModalOpen(true)}
+              className="inline-flex border border-slate-300 bg-white p-1.5 text-slate-700 hover:bg-slate-50 md:hidden"
+              aria-label="Global Search"
+            >
+              <Search className="h-4 w-4 text-indigo-700" />
+            </button>
             <span
-              className={`hidden items-center gap-1.5 border px-2.5 py-1 text-[11px] font-bold uppercase sm:inline-flex ${
+              className={`inline-flex items-center gap-1.5 border px-2.5 py-1 text-[11px] font-bold uppercase ${
                 realtimeLive
                   ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
                   : 'border-slate-300 bg-slate-100 text-slate-600'
@@ -646,6 +789,9 @@ export default function HomePage() {
               onSelectStaff={(id) => navigate('admin', { staffId: id })}
             />
           )}
+          {tab === 'audit' && user.isAdmin && (
+            <AuditAndTrashPanel onRestored={loadData} />
+          )}
           {tab === 'backup' && user.isAdmin && (
             <BackupRestorePanel
               onRestored={async (session) => {
@@ -664,6 +810,15 @@ export default function HomePage() {
       <AttachmentPreviewModal
         attachment={previewAttachment}
         onClose={() => setPreviewAttachment(null)}
+      />
+
+      <GlobalSearchModal
+        open={searchModalOpen}
+        onClose={() => setSearchModalOpen(false)}
+        onOpenProduct={(id) => navigate('catalog', { productId: id })}
+        onOpenVendor={(id) => navigate('catalog', { vendorId: id })}
+        onOpenPurchase={(id) => navigate('purchases', { purchaseId: id })}
+        onOpenOrder={(id) => navigate('orders', { orderId: id })}
       />
     </div>
   );

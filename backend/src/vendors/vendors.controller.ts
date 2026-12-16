@@ -10,6 +10,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { User } from '@prisma/client';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
@@ -27,11 +29,24 @@ export class VendorsController {
   @RequirePermissions('canView')
   @ApiQuery({ name: 'search', required: false })
   @ApiQuery({ name: 'activeOnly', required: false })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiQuery({ name: 'paginated', required: false })
   findAll(
     @Query('search') search?: string,
     @Query('activeOnly') activeOnly?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('paginated') paginated?: string,
   ) {
-    return this.vendorsService.findAll(search, activeOnly === 'true');
+    return paginated === 'true'
+      ? this.vendorsService.findAllPaginated(
+          search,
+          activeOnly === 'true',
+          Number(page) || 1,
+          Number(limit) || 50,
+        )
+      : this.vendorsService.findAll(search, activeOnly === 'true');
   }
 
   @Get(':id')
@@ -42,19 +57,23 @@ export class VendorsController {
 
   @Post()
   @RequirePermissions('canManageCatalog')
-  create(@Body() dto: CreateVendorDto) {
-    return this.vendorsService.create(dto);
+  create(@Body() dto: CreateVendorDto, @CurrentUser() user: User) {
+    return this.vendorsService.create(dto, user.id);
   }
 
   @Patch(':id')
   @RequirePermissions('canManageCatalog')
-  update(@Param('id') id: string, @Body() dto: UpdateVendorDto) {
-    return this.vendorsService.update(id, dto);
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateVendorDto,
+    @CurrentUser() user: User,
+  ) {
+    return this.vendorsService.update(id, dto, user.id);
   }
 
   @Delete(':id')
   @RequirePermissions('canManageCatalog')
-  remove(@Param('id') id: string) {
-    return this.vendorsService.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: User) {
+    return this.vendorsService.remove(id, user.id);
   }
 }

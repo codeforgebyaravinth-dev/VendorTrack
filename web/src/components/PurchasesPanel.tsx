@@ -94,6 +94,8 @@ export function PurchasesPanel({
   const [recordType, setRecordType] = useState<PurchaseRecordType>('PURCHASE');
   const [vendorId, setVendorId] = useState('');
   const [billNumber, setBillNumber] = useState('');
+  const [gstPercent, setGstPercent] = useState('');
+  const [discountNote, setDiscountNote] = useState('');
   const [purchaseDate, setPurchaseDate] = useState(
     new Date().toISOString().slice(0, 10),
   );
@@ -291,6 +293,8 @@ export function PurchasesPanel({
                 quantity: r.quantity ? Number(r.quantity) : undefined,
                 unit: r.unit || 'pcs',
                 unitPrice: r.unitPrice ? Number(r.unitPrice) : undefined,
+                gstPercent: gstPercent ? Number(gstPercent) : undefined,
+                discountNote: discountNote.trim() || undefined,
               })),
             }),
           });
@@ -308,6 +312,8 @@ export function PurchasesPanel({
               quantity: r.quantity ? Number(r.quantity) : undefined,
               unit: r.unit || 'pcs',
               unitPrice: r.unitPrice ? Number(r.unitPrice) : undefined,
+              gstPercent: gstPercent ? Number(gstPercent) : undefined,
+              discountNote: discountNote.trim() || undefined,
               purchaseDate: new Date(purchaseDate).toISOString(),
               notes: notes || undefined,
             }),
@@ -322,6 +328,8 @@ export function PurchasesPanel({
             recordType,
             billNumber: billNumber || undefined,
             vendorId: vendorId || undefined,
+            gstPercent: gstPercent ? Number(gstPercent) : undefined,
+            discountNote: discountNote.trim() || undefined,
             purchaseDate: new Date(purchaseDate).toISOString(),
             notes: notes || undefined,
           }),
@@ -341,6 +349,8 @@ export function PurchasesPanel({
       setShowModal(false);
       setVendorId('');
       setBillNumber('');
+      setGstPercent('');
+      setDiscountNote('');
       setBillItems([{ productId: '', quantity: '', unit: 'kg', unitPrice: '' }]);
       setNotes('');
       setFiles([]);
@@ -445,7 +455,7 @@ export function PurchasesPanel({
         )
       : undefined;
 
-  const billEstimatedTotal = billItems.reduce((sum, r) => {
+  const billSubTotal = billItems.reduce((sum, r) => {
     const q = Number(r.quantity);
     const p = Number(r.unitPrice);
     if (!Number.isNaN(q) && !Number.isNaN(p) && q > 0 && p > 0) {
@@ -453,6 +463,8 @@ export function PurchasesPanel({
     }
     return sum;
   }, 0);
+  const gstMultiplier = 1 + ((Number(gstPercent) > 0 ? Number(gstPercent) : 0) / 100);
+  const billEstimatedTotal = Number((billSubTotal * gstMultiplier).toFixed(2));
 
   const buildExportQuery = () => {
     const params = new URLSearchParams();
@@ -1200,6 +1212,36 @@ export function PurchasesPanel({
                 )}
               </div>
             )}
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-700">
+                  GST % (Optional)
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  max="100"
+                  value={gstPercent}
+                  onChange={(e) => setGstPercent(e.target.value)}
+                  placeholder="e.g. 5 or 18"
+                  className="w-full border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-700">
+                  Discount / CD Note
+                </label>
+                <input
+                  type="text"
+                  value={discountNote}
+                  onChange={(e) => setDiscountNote(e.target.value)}
+                  placeholder="e.g. 2% CD"
+                  className="w-full border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
 
             <div>
               <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-700">

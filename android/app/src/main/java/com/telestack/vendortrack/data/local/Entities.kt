@@ -56,7 +56,10 @@ data class PurchaseEntity(
     val firstAttachmentId: String?,
     val pendingSync: Boolean = false,
     val deletedAt: String?,
-    val updatedAt: String
+    val updatedAt: String,
+    val rawRateText: String? = null,
+    val discountNote: String? = null,
+    val gstPercent: Double? = null
 )
 
 @Entity(tableName = "orders")
