@@ -169,4 +169,39 @@ describe('OrdersService', () => {
     });
     expect(updated.entryMode).toBe(EntryMode.ITEM_WISE);
   });
+
+  it('returns action queue summary counts and paginated orders cleanly', async () => {
+    const prismaFull = {
+      ...prisma,
+      order: {
+        ...prisma.order,
+        count: jest
+          .fn()
+          .mockResolvedValueOnce(4)
+          .mockResolvedValueOnce(2)
+          .mockResolvedValueOnce(1)
+          .mockResolvedValueOnce(1),
+        findMany: jest.fn().mockResolvedValue([{ id: 'ord-1' }]),
+      },
+      orderReceipt: { findUnique: jest.fn(), count: jest.fn().mockResolvedValue(3) },
+      purchase: { count: jest.fn().mockResolvedValue(5) },
+    };
+    const svc = new OrdersService(
+      prismaFull as never,
+      purchasesService as never,
+      realtime as never,
+    );
+
+    const summary = await svc.getSummary();
+    expect(summary).toEqual({
+      openCount: 4,
+      overdueCount: 2,
+      partialCount: 1,
+      receivedTodayCount: 3,
+      untaggedSlipsCount: 5,
+    });
+
+    const paged = await svc.findAllPaginated({ overdueOnly: true, page: 1, limit: 5 });
+    expect(paged).toEqual({ items: [{ id: 'ord-1' }], total: 1, page: 1, limit: 5, totalPages: 1 });
+  });
 });

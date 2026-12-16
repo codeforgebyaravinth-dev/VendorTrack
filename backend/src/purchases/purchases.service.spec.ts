@@ -178,4 +178,51 @@ describe('PurchasesService', () => {
       },
     });
   });
+
+  it('applies gstPercent cleanly to totalPrice and rejects deleted/missing vendor references', async () => {
+    const prismaWithRefs = {
+      ...prisma,
+      vendor: { findFirst: jest.fn().mockResolvedValue(null) },
+      product: { findMany: jest.fn().mockResolvedValue([{ id: 'prod-1' }]) },
+      purchase: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn(), findUnique: jest.fn(), count: jest.fn().mockResolvedValue(1) },
+    };
+    const svc = new PurchasesService(prismaWithRefs as never, realtime as never);
+
+    await expect(
+      svc.create(
+        { entryMode: EntryMode.ITEM_WISE, vendorId: 'bad-v', productId: 'prod-1' },
+        'u1',
+      ),
+    ).rejects.toThrow(/Selected vendor does not exist/);
+
+    prismaWithRefs.vendor.findFirst.mockResolvedValue({ id: 'ven-1' });
+    txMock.purchase.create.mockResolvedValue({ id: 'p-gst', productId: 'prod-1', recordType: 'PURCHASE', billNumber: 'G-1', unitPrice: 100 });
+    txMock.purchase.findFirst.mockResolvedValue(null);
+
+    await svc.create(
+      {
+        entryMode: EntryMode.ITEM_WISE,
+        vendorId: 'ven-1',
+        productId: 'prod-1',
+        quantity: 10,
+        unitPrice: 100,
+        gstPercent: 5,
+        discountNote: '2% CD',
+      },
+      'u1',
+    );
+    expect(txMock.purchase.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          totalPrice: 1050,
+          gstPercent: 5,
+          discountNote: '2% CD',
+        }),
+      }),
+    );
+
+    prismaWithRefs.purchase.findMany.mockResolvedValue([{ id: 'p-gst' }]);
+    const paged = await svc.findAllPaginated({ page: 1, limit: 10 });
+    expect(paged).toEqual({ items: [{ id: 'p-gst' }], total: 1, page: 1, limit: 10, totalPages: 1 });
+  });
 });
