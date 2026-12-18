@@ -11,7 +11,7 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="VendorTrack"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:theme="@style/Theme.VendorTrack.Splash"
         android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"

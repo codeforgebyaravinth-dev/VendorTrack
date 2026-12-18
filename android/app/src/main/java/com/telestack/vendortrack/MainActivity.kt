@@ -5,8 +5,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
@@ -59,6 +61,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,6 +88,7 @@ import com.telestack.vendortrack.ui.StaffDetailScreen
 import com.telestack.vendortrack.ui.StaffDirectoryScreen
 import com.telestack.vendortrack.ui.StatusPill
 import com.telestack.vendortrack.ui.VendorDetailScreen
+import com.telestack.vendortrack.ui.VendorTrackSplashScreen
 import com.telestack.vendortrack.ui.VendorTrackViewModel
 import com.telestack.vendortrack.ui.theme.VendorTrackTheme
 import com.telestack.vendortrack.ui.theme.VtColors
@@ -105,16 +109,18 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            VendorTrackTheme {
-                val vm: VendorTrackViewModel = viewModel()
-                val user by vm.currentUser.collectAsState()
-                val isDemo by vm.isDemoMode.collectAsState()
-                val pendingCount by vm.pendingSyncCount.collectAsState()
-                val isLive by vm.isRealtimeConnected.collectAsState()
-                val isSyncing by vm.isSyncing.collectAsState()
-                val infoMsg by vm.infoMessage.collectAsState()
-                val errMsg by vm.errorMessage.collectAsState()
+            val vm: VendorTrackViewModel = viewModel()
+            val user by vm.currentUser.collectAsState()
+            val isDemo by vm.isDemoMode.collectAsState()
+            val pendingCount by vm.pendingSyncCount.collectAsState()
+            val isLive by vm.isRealtimeConnected.collectAsState()
+            val isSyncing by vm.isSyncing.collectAsState()
+            val infoMsg by vm.infoMessage.collectAsState()
+            val errMsg by vm.errorMessage.collectAsState()
 
+            var showSplash by rememberSaveable { mutableStateOf(true) }
+
+            VendorTrackTheme(darkSystemBars = showSplash) {
                 var selectedTab by remember { mutableIntStateOf(0) }
                 var detailRoute by remember { mutableStateOf<DetailRoute?>(null) }
                 var purchaseDraft by remember { mutableStateOf<PurchaseDraftUi?>(null) }
@@ -139,7 +145,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                BackHandler(enabled = detailRoute != null) {
+                BackHandler(enabled = !showSplash && detailRoute != null) {
                     detailRoute = when (detailRoute) {
                         is DetailRoute.StaffDetail -> DetailRoute.StaffDirectory
                         else -> null
@@ -147,10 +153,11 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val activeUser = user
-                if (activeUser == null) {
-                    LoginScreen(vm)
-                } else {
-                    Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize()) {
+                    if (activeUser == null) {
+                        LoginScreen(vm)
+                    } else {
+                        Box(Modifier.fillMaxSize()) {
                         Scaffold(
                             containerColor = VtColors.Canvas,
                             snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -475,6 +482,23 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = showSplash,
+                        exit = fadeOut(tween(300)) + scaleOut(targetScale = 1.03f, animationSpec = tween(300))
+                    ) {
+                        val statusText = when {
+                            isDemo -> "Demo Ledger Ready · Offline Mode"
+                            activeUser != null -> "Welcome back, ${activeUser.fullName.substringBefore(' ')}"
+                            else -> "Offline Ledger · Real-Time Counter Sync"
+                        }
+                        VendorTrackSplashScreen(
+                            statusLabel = statusText,
+                            isLiveReady = activeUser != null || isLive,
+                            onFinished = { showSplash = false }
+                        )
                     }
                 }
             }

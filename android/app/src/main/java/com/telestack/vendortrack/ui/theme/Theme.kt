@@ -114,19 +114,22 @@ private val VtTypography = Typography(
 )
 
 @Composable
-fun VendorTrackTheme(content: @Composable () -> Unit) {
+fun VendorTrackTheme(
+    darkSystemBars: Boolean = false,
+    content: @Composable () -> Unit
+) {
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as? Activity)?.window
             if (window != null) {
                 @Suppress("DEPRECATION")
-                window.statusBarColor = VtColors.Surface.toArgb()
+                window.statusBarColor = if (darkSystemBars) VtColors.HeroStart.toArgb() else VtColors.Surface.toArgb()
                 @Suppress("DEPRECATION")
-                window.navigationBarColor = VtColors.Surface.toArgb()
+                window.navigationBarColor = if (darkSystemBars) VtColors.HeroEnd.toArgb() else VtColors.Surface.toArgb()
                 val controller = WindowCompat.getInsetsController(window, view)
-                controller.isAppearanceLightStatusBars = true
-                controller.isAppearanceLightNavigationBars = true
+                controller.isAppearanceLightStatusBars = !darkSystemBars
+                controller.isAppearanceLightNavigationBars = !darkSystemBars
             }
         }
     }

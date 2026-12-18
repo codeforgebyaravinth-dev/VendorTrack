@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.VendorTrack.Splash" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#0F172A</item>
+        <item name="android:windowSplashScreenBackground">#0F172A</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/vt_splash_icon</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#1E296B</item>
+        <item name="android:windowSplashScreenAnimationDuration">250</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">#0F172A</item>
+        <item name="android:navigationBarColor">#1E296B</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

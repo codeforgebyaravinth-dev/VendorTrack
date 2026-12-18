@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer subtle glow frame inside Android 12+ 66dp safe circle -->
+    <path
+        android:fillColor="#1E296B"
+        android:pathData="M34,26h40c4.4,0 8,3.6 8,8v40c0,4.4 -3.6,8 -8,8H34c-4.4,0 -8,-3.6 -8,-8V34C26,29.6 29.6,26 34,26z" />
+    <!-- Primary executive indigo badge -->
+    <path
+        android:fillColor="#3730A3"
+        android:pathData="M35,28h38c3.9,0 7,3.1 7,7v38c0,3.9 -3.1,7 -7,7H35c-3.9,0 -7,-3.1 -7,-7V35C28,31.1 31.1,28 35,28z" />
+    <!-- Subtle top highlight -->
+    <path
+        android:fillColor="#4338CA"
+        android:fillAlpha="0.55"
+        android:pathData="M35,28h38c3.9,0 7,3.1 7,7v11H28V35C28,31.1 31.1,28 35,28z" />
+    <!-- Crisp geometric 'V' monogram -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M37,43h7.4l9.6,19.8L63.6,43H71L57.9,69h-7.8z" />
+    <!-- Emerald live-sync pulse dot -->
+    <path
+        android:fillColor="#2DD4BF"
+        android:pathData="M69.5,64.5m-4.2,0a4.2,4.2 0,1 1,8.4 0a4.2,4.2 0,1 1,-8.4 0" />
+</vector>
