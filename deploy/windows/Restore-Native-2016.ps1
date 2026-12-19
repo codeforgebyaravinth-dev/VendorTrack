@@ -20,8 +20,20 @@ Get-Content $Secrets | ForEach-Object { if ($_ -match '^PG_PASS=(.*)$') { $pgPas
 $stageDir = Join-Path $DeployDir "backups\restore_$(Get-Date -Format 'yyyyMMdd_HHmmss')"
 Expand-Archive -Path $BackupFile -DestinationPath $stageDir -Force
 
+$hasSvc = [bool](Get-Service 'VendorTrack-API' -ErrorAction SilentlyContinue)
 try {
-  Stop-Service 'VendorTrack-Web', 'VendorTrack-API' -ErrorAction SilentlyContinue
+  if ($hasSvc) {
+    Stop-Service 'VendorTrack-Web', 'VendorTrack-API' -ErrorAction SilentlyContinue
+  } else {
+    & (Join-Path $ScriptDir 'Stop-Native-UserSpace.ps1')
+    # Keep Postgres running for psql restore
+    $pgExe = (Get-ChildItem -Path (Join-Path $RootDir 'runtime\postgres') -Filter 'postgres.exe' -Recurse | Select-Object -First 1).FullName
+    $pgData = Join-Path $RootDir 'data\postgres'
+    $pgProc = Start-Process -FilePath $pgExe -ArgumentList "-D `"$pgData`"" -WorkingDirectory (Split-Path -Parent $pgExe) -WindowStyle Hidden -PassThru
+    Set-Content -Path (Join-Path $RootDir 'data\pids\VendorTrack-Postgres.pid') -Value $pgProc.Id -Encoding ASCII
+    Start-Sleep -Seconds 3
+  }
+
   $sqlPath = Join-Path $stageDir 'database.sql'
   if (-not (Test-Path $sqlPath)) { throw "Invalid backup: missing database.sql" }
 
@@ -34,7 +46,12 @@ try {
     if (Test-Path $UploadsDir) { Remove-Item $UploadsDir -Recurse -Force }
     Copy-Item -Path $srcUploads -Destination $UploadsDir -Recurse -Force
   }
-  Start-Service 'VendorTrack-API', 'VendorTrack-Web'
+
+  if ($hasSvc) {
+    Start-Service 'VendorTrack-API', 'VendorTrack-Web'
+  } else {
+    & (Join-Path $ScriptDir 'Start-Native-UserSpace.ps1')
+  }
   Write-Host "Restore completed cleanly!" -ForegroundColor Green
 } finally {
   Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue

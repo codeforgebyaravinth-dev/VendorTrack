@@ -13,8 +13,8 @@ echo   2. Open VendorTrack Dashboard (http://localhost:3000)
 echo   3. Create Full Backup Archive (.zip)
 echo   4. Restore from Backup Archive (.zip)
 echo   5. Load Demo Karyana ^& Maneari Data (Optional)
-echo   6. Start All Services
-echo   7. Stop All Services
+echo   6. Start All Processes
+echo   7. Stop All Processes
 echo   8. Exit
 echo ============================================================
 set /p CHOICE="Enter option (1-8): "
@@ -30,7 +30,7 @@ if "%CHOICE%"=="8" exit /b 0
 goto MENU
 
 :STATUS
-powershell -NoProfile -Command "Get-Service VendorTrack-* | Format-Table Name,Status,StartType -AutoSize; try { (Invoke-WebRequest -Uri 'http://127.0.0.1:3001/api/v1/health' -UseBasicParsing -TimeoutSec 3).Content } catch { Write-Host 'API still starting or offline' -ForegroundColor Yellow }"
+powershell -NoProfile -Command "if (Get-Service VendorTrack-API -ErrorAction SilentlyContinue) { Get-Service VendorTrack-* | Format-Table Name,Status,StartType -AutoSize } else { Get-ChildItem '%SCRIPT_DIR%..\..\data\pids\*.pid' -ErrorAction SilentlyContinue | ForEach-Object { $p = Get-Content $_ | Select-Object -First 1; $alive = [bool](Get-Process -Id ([int]$p) -ErrorAction SilentlyContinue); Write-Host ($_.BaseName + ': ' + $(if ($alive) {'RUNNING (PID ' + $p + ')'} else {'STOPPED'})) } }; try { (Invoke-WebRequest -Uri 'http://127.0.0.1:3001/api/v1/health' -UseBasicParsing -TimeoutSec 3).Content } catch { Write-Host 'API still starting or offline' -ForegroundColor Yellow }"
 pause
 goto MENU
 
@@ -50,16 +50,16 @@ pause
 goto MENU
 
 :SEED_DEMO
-powershell -NoProfile -Command "Push-Location '%SCRIPT_DIR%..\..\backend'; $env:Path = '%SCRIPT_DIR%..\..\runtime\node;' + (Get-ChildItem '%SCRIPT_DIR%..\..\runtime\node' -Filter node.exe -Recurse | Select-Object -First 1).DirectoryName + ';' + $env:Path; & pnpm prisma:seed-demo; Pop-Location"
+powershell -NoProfile -Command "Push-Location '%SCRIPT_DIR%..\..\backend'; $env:Path = (Get-ChildItem '%SCRIPT_DIR%..\..\runtime\node' -Filter node.exe -Recurse | Select-Object -First 1).DirectoryName + ';' + $env:Path; & pnpm prisma:seed-demo; Pop-Location"
 pause
 goto MENU
 
 :START_ALL
-powershell -NoProfile -Command "Start-Service VendorTrack-Postgres,VendorTrack-Redis,VendorTrack-Centrifugo,VendorTrack-API,VendorTrack-Web"
+powershell -NoProfile -Command "if (Get-Service VendorTrack-API -ErrorAction SilentlyContinue) { Start-Service VendorTrack-Postgres,VendorTrack-Redis,VendorTrack-Centrifugo,VendorTrack-API,VendorTrack-Web } else { & '%SCRIPT_DIR%Start-Native-UserSpace.ps1' }"
 pause
 goto MENU
 
 :STOP_ALL
-powershell -NoProfile -Command "Stop-Service VendorTrack-Web,VendorTrack-API,VendorTrack-Centrifugo,VendorTrack-Redis,VendorTrack-Postgres -ErrorAction SilentlyContinue"
+powershell -NoProfile -Command "if (Get-Service VendorTrack-API -ErrorAction SilentlyContinue) { Stop-Service VendorTrack-Web,VendorTrack-API,VendorTrack-Centrifugo,VendorTrack-Redis,VendorTrack-Postgres -ErrorAction SilentlyContinue } else { & '%SCRIPT_DIR%Stop-Native-UserSpace.ps1' }"
 pause
 goto MENU
