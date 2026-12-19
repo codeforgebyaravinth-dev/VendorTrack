@@ -335,6 +335,7 @@ try {
   $env:NEXT_PUBLIC_API_URL = '/api/v1'
   $env:NEXT_PUBLIC_CENTRIFUGO_WS_URL = 'auto'
   $env:INTERNAL_API_ORIGIN = 'http://127.0.0.1:3001'
+  $env:NEXT_OUTPUT_STANDALONE = 'false'
   & $pnpmCmd install --no-frozen-lockfile
   if ($LASTEXITCODE -ne 0) { throw "Web pnpm install failed" }
   & $pnpmCmd build
