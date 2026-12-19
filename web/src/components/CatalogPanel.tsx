@@ -193,9 +193,9 @@ export function CatalogPanel({
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
       {/* Vendors (Alphabetical A-Z + Letter Jump Strip) */}
       <div className="vt-card p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
-          <h3 className="text-base font-bold uppercase tracking-wide text-slate-900">
-            Vendors ({sortedVendors.length}) · A-Z
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <h3 className="text-base font-bold text-slate-900">
+            Vendors ({sortedVendors.length}) · A–Z
           </h3>
           {(user.isAdmin || user.canExport) && (
             <div className="flex gap-1.5">
@@ -210,7 +210,7 @@ export function CatalogPanel({
                     'vendortrack-vendors.xlsx',
                   )
                 }
-                className="inline-flex items-center gap-1 border border-slate-300 bg-slate-50 px-2 py-1 text-[11px] font-semibold uppercase text-slate-700 hover:bg-slate-100"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
               >
                 <Download className="h-3 w-3" /> Excel
               </button>
@@ -225,7 +225,7 @@ export function CatalogPanel({
                     'vendortrack-vendors.pdf',
                   )
                 }
-                className="inline-flex items-center gap-1 border border-slate-300 bg-slate-50 px-2 py-1 text-[11px] font-semibold uppercase text-slate-700 hover:bg-slate-100"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
               >
                 <Download className="h-3 w-3" /> PDF
               </button>
@@ -234,26 +234,26 @@ export function CatalogPanel({
         </div>
 
         <div className="relative mt-3">
-          <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+          <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
           <input
             type="text"
             value={vendorSearch}
             onChange={(e) => setVendorSearch(e.target.value)}
             placeholder="Search vendor name, phone, city, GST #..."
-            className="w-full border border-slate-300 py-1.5 pl-8 pr-3 text-sm"
+            className="w-full rounded-lg border border-slate-200 bg-slate-50/60 py-1.5 pl-8 pr-3 text-sm focus:border-blue-500 focus:bg-white focus:outline-none"
           />
         </div>
 
         {/* A-Z Quick Jump Strip */}
         {availableLetters.length > 0 && (
-          <div className="mt-2 flex flex-wrap gap-1">
+          <div className="mt-2.5 flex flex-wrap gap-1">
             <button
               type="button"
               onClick={() => setVendorLetter('')}
-              className={`border px-2 py-0.5 text-[11px] font-bold uppercase ${
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
                 vendorLetter === ''
-                  ? 'border-slate-900 bg-slate-900 text-white'
-                  : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-100'
+                  ? 'bg-slate-900 text-white'
+                  : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
               }`}
             >
               All
@@ -265,10 +265,10 @@ export function CatalogPanel({
                 onClick={() =>
                   setVendorLetter(vendorLetter === letter ? '' : letter)
                 }
-                className={`border px-2 py-0.5 text-[11px] font-bold uppercase ${
+                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold transition ${
                   vendorLetter === letter
-                    ? 'border-indigo-700 bg-indigo-700 text-white'
-                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                    ? 'bg-blue-600 text-white'
+                    : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
                 }`}
               >
                 {letter}
@@ -289,19 +289,19 @@ export function CatalogPanel({
                   setVendorName(e.target.value);
                   setVendorError(null);
                 }}
-                className="flex-1 border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-700 focus:outline-none"
+                className="flex-1 rounded-lg border border-slate-200 px-3 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
               />
               <input
                 type="text"
                 placeholder="Phone"
                 value={vendorPhone}
                 onChange={(e) => setVendorPhone(e.target.value)}
-                className="w-32 border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-700 focus:outline-none"
+                className="w-32 rounded-lg border border-slate-200 px-3 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={duplicateVendor}
-                className="inline-flex items-center gap-1 bg-indigo-700 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-white hover:bg-indigo-800 disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50"
               >
                 <Plus className="h-4 w-4" /> Add
               </button>
@@ -317,15 +317,15 @@ export function CatalogPanel({
           </form>
         )}
 
-        <div className="mt-4 max-h-[28rem] divide-y divide-slate-200 overflow-y-auto border border-slate-200">
+        <div className="mt-4 max-h-[28rem] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
           {sortedVendors.map((v) => (
             <div
               key={v.id}
               onClick={() => onSelectVendor(v.id)}
-              className="flex cursor-pointer items-center justify-between px-3 py-2.5 text-sm hover:bg-indigo-50/40"
+              className="flex cursor-pointer items-center justify-between px-3.5 py-2.5 text-sm transition hover:bg-blue-50/40"
             >
               <div className="min-w-0 flex-1 pr-2">
-                <div className="truncate font-semibold text-indigo-700">
+                <div className="truncate font-semibold text-blue-700">
                   {v.name}
                 </div>
                 <div className="flex flex-wrap gap-x-2 text-xs text-slate-500">
@@ -350,7 +350,7 @@ export function CatalogPanel({
                       e.stopPropagation();
                       onNewPurchase({ vendorId: v.id });
                     }}
-                    className="border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-bold uppercase text-indigo-700 hover:bg-indigo-50"
+                    className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-blue-600 hover:bg-blue-50"
                   >
                     + Buy
                   </button>
@@ -362,9 +362,9 @@ export function CatalogPanel({
                       e.stopPropagation();
                       onNewOrder({ vendorId: v.id });
                     }}
-                    className="border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-700 hover:bg-emerald-100"
+                    className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100"
                   >
-                    + Ord
+                    + Order
                   </button>
                 )}
                 <ChevronRight className="h-4 w-4 text-slate-400" />
@@ -381,8 +381,8 @@ export function CatalogPanel({
 
       {/* Products & Latest Rates */}
       <div className="vt-card p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
-          <h3 className="text-base font-bold uppercase tracking-wide text-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <h3 className="text-base font-bold text-slate-900">
             Items ({filteredProducts.length}) · Price Book
           </h3>
           {(user.isAdmin || user.canExport) && (
@@ -398,7 +398,7 @@ export function CatalogPanel({
                     'vendortrack-products-prices.xlsx',
                   )
                 }
-                className="inline-flex items-center gap-1 border border-slate-300 bg-slate-50 px-2 py-1 text-[11px] font-semibold uppercase text-slate-700 hover:bg-slate-100"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
               >
                 <Download className="h-3 w-3" /> Excel
               </button>
@@ -413,7 +413,7 @@ export function CatalogPanel({
                     'vendortrack-products-prices.pdf',
                   )
                 }
-                className="inline-flex items-center gap-1 border border-slate-300 bg-slate-50 px-2 py-1 text-[11px] font-semibold uppercase text-slate-700 hover:bg-slate-100"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
               >
                 <Download className="h-3 w-3" /> PDF
               </button>
@@ -423,19 +423,19 @@ export function CatalogPanel({
 
         <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
           <div className="relative sm:col-span-2">
-            <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+            <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
             <input
               type="text"
               value={productSearch}
               onChange={(e) => setProductSearch(e.target.value)}
               placeholder="Search item, brand, SKU #, vendor..."
-              className="w-full border border-slate-300 py-1.5 pl-8 pr-3 text-sm"
+              className="w-full rounded-lg border border-slate-200 bg-slate-50/60 py-1.5 pl-8 pr-3 text-sm focus:border-blue-500 focus:bg-white focus:outline-none"
             />
           </div>
           <select
             value={brandFilter}
             onChange={(e) => setBrandFilter(e.target.value)}
-            className="border border-slate-300 bg-white px-2 py-1.5 text-xs"
+            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
           >
             <option value="">All Brands ({brandOptions.length})</option>
             {brandOptions.map((b) => (
@@ -446,7 +446,7 @@ export function CatalogPanel({
           </select>
         </div>
 
-        <div className="mt-2 flex flex-wrap gap-1.5">
+        <div className="mt-2.5 flex flex-wrap gap-1.5">
           {([
             ['ALL', 'All Items'],
             ['WITH_RATE', 'Has Rate'],
@@ -456,10 +456,10 @@ export function CatalogPanel({
               key={val}
               type="button"
               onClick={() => setRateFilter(val)}
-              className={`border px-2.5 py-0.5 text-[11px] font-bold uppercase ${
+              className={`rounded-full px-3 py-0.5 text-[11px] font-semibold transition ${
                 rateFilter === val
-                  ? 'border-indigo-700 bg-indigo-700 text-white'
-                  : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-100'
+                  ? 'bg-blue-600 text-white'
+                  : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
               }`}
             >
               {label}
@@ -479,7 +479,7 @@ export function CatalogPanel({
                   setProductName(e.target.value);
                   setProductError(null);
                 }}
-                className="min-w-[150px] flex-1 border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-700 focus:outline-none"
+                className="min-w-[150px] flex-1 rounded-lg border border-slate-200 px-3 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
               />
               <input
                 type="text"
@@ -487,7 +487,7 @@ export function CatalogPanel({
                 placeholder="Brand"
                 value={brandName}
                 onChange={(e) => setBrandName(e.target.value)}
-                className="w-28 border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-700 focus:outline-none"
+                className="w-28 rounded-lg border border-slate-200 px-3 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
               />
               <datalist id="vt-brand-list">
                 {brandOptions.map((b) => (
@@ -499,12 +499,12 @@ export function CatalogPanel({
                 placeholder="Unit"
                 value={productUnit}
                 onChange={(e) => setProductUnit(e.target.value)}
-                className="w-20 border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-700 focus:outline-none"
+                className="w-20 rounded-lg border border-slate-200 px-3 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={duplicateProduct}
-                className="inline-flex items-center gap-1 bg-indigo-700 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-white hover:bg-indigo-800 disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50"
               >
                 <Plus className="h-4 w-4" /> Add
               </button>
@@ -520,15 +520,15 @@ export function CatalogPanel({
           </form>
         )}
 
-        <div className="mt-4 max-h-[28rem] divide-y divide-slate-200 overflow-y-auto border border-slate-200">
+        <div className="mt-4 max-h-[28rem] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
           {filteredProducts.map((p) => (
             <div
               key={p.id}
               onClick={() => onSelectProduct(p.id)}
-              className="flex cursor-pointer items-center justify-between px-3 py-2.5 text-sm hover:bg-indigo-50/40"
+              className="flex cursor-pointer items-center justify-between px-3.5 py-2.5 text-sm transition hover:bg-blue-50/40"
             >
               <div className="min-w-0 flex-1 pr-2">
-                <div className="truncate font-semibold text-indigo-700">
+                <div className="truncate font-semibold text-blue-700">
                   {p.name}
                 </div>
                 <div className="text-xs text-slate-500">
@@ -538,11 +538,13 @@ export function CatalogPanel({
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 {p.latestPrice ? (
-                  <span className="font-bold text-slate-900">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                     ₹{Number(p.latestPrice).toFixed(2)}
                   </span>
                 ) : (
-                  <span className="border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold uppercase text-slate-500">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-500">
+                    <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
                     No rate
                   </span>
                 )}

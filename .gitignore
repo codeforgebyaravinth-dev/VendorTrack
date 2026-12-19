@@ -16,3 +16,7 @@ build/
 local.properties
 *.log
 backups/
+runtime/
+data/
+deploy/windows/native-secrets.env
+deploy/windows/native-centrifugo.json

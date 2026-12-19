@@ -5,8 +5,10 @@ import {
   ChevronRight,
   Clock,
   Download,
+  MoreHorizontal,
   Paperclip,
   Plus,
+  Search,
   Trash2,
 } from 'lucide-react';
 import { OrderDetailPage } from '@/components/OrderDetailPage';
@@ -64,6 +66,7 @@ export function OrdersPanel({
   const [vendorFilter, setVendorFilter] = useState<string>('');
   const [modeFilter, setModeFilter] = useState<'' | 'PAPER_SLIPS' | 'OVERDUE'>('');
   const [search, setSearch] = useState('');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   const [showCreate, setShowCreate] = useState(false);
   const [entryMode, setEntryMode] = useState<EntryMode>('ITEM_WISE');
@@ -274,33 +277,92 @@ export function OrdersPanel({
   }, 0);
 
   const statusBadge = (status: OrderStatus) => {
-    const map: Record<OrderStatus, string> = {
-      ORDERED: 'border-blue-300 bg-blue-50 text-blue-800',
-      PARTIALLY_RECEIVED: 'border-amber-300 bg-amber-50 text-amber-800',
-      RECEIVED: 'border-emerald-300 bg-emerald-50 text-emerald-800',
-      CANCELLED: 'border-slate-300 bg-slate-100 text-slate-600',
+    const map: Record<OrderStatus, { dot: string; chip: string; label: string }> = {
+      ORDERED: {
+        dot: 'bg-sky-500',
+        chip: 'bg-sky-50 text-sky-700',
+        label: 'Ordered',
+      },
+      PARTIALLY_RECEIVED: {
+        dot: 'bg-purple-500',
+        chip: 'bg-purple-50 text-purple-700',
+        label: 'Partially Received',
+      },
+      RECEIVED: {
+        dot: 'bg-emerald-500',
+        chip: 'bg-emerald-50 text-emerald-700',
+        label: 'Received',
+      },
+      CANCELLED: {
+        dot: 'bg-slate-400',
+        chip: 'bg-slate-100 text-slate-600',
+        label: 'Cancelled',
+      },
     };
+    const cfg = map[status];
     return (
       <span
-        className={`border px-2.5 py-0.5 text-xs font-bold uppercase ${map[status]}`}
+        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${cfg.chip}`}
       >
-        {status.replace('_', ' ')}
+        <span className={`h-1.5 w-1.5 rounded-full ${cfg.dot}`} />
+        {cfg.label}
       </span>
     );
+  };
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (filtered.length > 0 && filtered.every((o) => selectedIds.has(o.id))) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(filtered.map((o) => o.id)));
+    }
+  };
+
+  const exportSelectedCsv = () => {
+    const rows = filtered.filter((o) => selectedIds.has(o.id));
+    if (rows.length === 0) return;
+    const csv = [
+      ['Order Number', 'Vendor', 'Order Date', 'Expected Date', 'Status', 'Items / Note'].join(','),
+      ...rows.map((o) => {
+        const itemsTxt =
+          o.items.length > 0
+            ? o.items.map((i) => `${i.product.name} (${i.receivedQty}/${i.orderedQty} ${i.unit})`).join('; ')
+            : o.notes || 'Paper slip';
+        return [o.orderNumber, o.vendor.name, o.orderDate.slice(0, 10), o.expectedDate?.slice(0, 10) || '', o.status, itemsTxt]
+          .map((cell) => `"${String(cell).replace(/"/g, '""')}"`)
+          .join(',');
+      }),
+    ].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'vendortrack-orders-selected.csv';
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold uppercase tracking-wide text-slate-900">
-            Orders & Receiving ({filtered.length})
+          <h2 className="text-xl font-bold tracking-tight text-slate-900">
+            Purchasing Orders ({filtered.length})
           </h2>
           <p className="text-xs text-slate-500">
-            Track pending vendor orders, paper slips, expected delivery dates, and partial/full batches.
+            Track pending vendor orders, paper slips, due dates, and partial/full deliveries.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {(user.isAdmin || user.canExport) && (
             <>
               <button
@@ -310,7 +372,7 @@ export function OrdersPanel({
                     'vendortrack-orders.xlsx',
                   )
                 }
-                className="inline-flex items-center gap-1.5 border border-slate-300 bg-white px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-700 shadow-xs hover:bg-slate-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
               >
                 <Download className="h-3.5 w-3.5" /> Excel
               </button>
@@ -321,7 +383,7 @@ export function OrdersPanel({
                     'vendortrack-orders.pdf',
                   )
                 }
-                className="inline-flex items-center gap-1.5 border border-slate-300 bg-white px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-700 shadow-xs hover:bg-slate-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
               >
                 <Download className="h-3.5 w-3.5" /> PDF
               </button>
@@ -330,7 +392,7 @@ export function OrdersPanel({
           {(user.isAdmin || user.canCreateOrder) && (
             <button
               onClick={() => setShowCreate(true)}
-              className="inline-flex items-center gap-1.5 bg-indigo-700 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-white shadow-xs hover:bg-indigo-800"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-blue-700"
             >
               <Plus className="h-4 w-4" /> New Order
             </button>
@@ -338,60 +400,87 @@ export function OrdersPanel({
         </div>
       </div>
 
-      {/* Filters + Queue Chips */}
+      {/* OrderTime-style Toolbar & Queue Filters */}
       <div className="vt-card space-y-3 p-4">
-        <div className="flex flex-wrap gap-2">
-          <button
-            onClick={() => {
-              setStatusFilter('');
-              setModeFilter('');
-            }}
-            className={`border px-3 py-1 text-xs font-bold uppercase ${
-              !statusFilter && !modeFilter
-                ? 'border-indigo-700 bg-indigo-700 text-white'
-                : 'border-slate-300 bg-white text-slate-700'
-            }`}
-          >
-            All ({orders.length})
-          </button>
-          <button
-            onClick={() =>
-              setModeFilter(modeFilter === 'OVERDUE' ? '' : 'OVERDUE')
-            }
-            className={`border px-3 py-1 text-xs font-bold uppercase ${
-              modeFilter === 'OVERDUE'
-                ? 'border-red-700 bg-red-700 text-white'
-                : 'border-red-300 bg-red-50 text-red-800'
-            }`}
-          >
-            Overdue ({overdueCount})
-          </button>
-          <button
-            onClick={() =>
-              setModeFilter(modeFilter === 'PAPER_SLIPS' ? '' : 'PAPER_SLIPS')
-            }
-            className={`border px-3 py-1 text-xs font-bold uppercase ${
-              modeFilter === 'PAPER_SLIPS'
-                ? 'border-amber-600 bg-amber-600 text-white'
-                : 'border-amber-300 bg-amber-50 text-amber-800'
-            }`}
-          >
-            Paper Slips ({paperSlipsCount})
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => {
+                setStatusFilter('');
+                setModeFilter('');
+              }}
+              className={`rounded-full px-3.5 py-1 text-xs font-semibold transition ${
+                !statusFilter && !modeFilter
+                  ? 'bg-blue-600 text-white'
+                  : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              All ({orders.length})
+            </button>
+            <button
+              onClick={() =>
+                setModeFilter(modeFilter === 'OVERDUE' ? '' : 'OVERDUE')
+              }
+              className={`rounded-full px-3.5 py-1 text-xs font-semibold transition ${
+                modeFilter === 'OVERDUE'
+                  ? 'bg-red-600 text-white'
+                  : 'border border-red-200 bg-red-50 text-red-700 hover:bg-red-100'
+              }`}
+            >
+              Overdue ({overdueCount})
+            </button>
+            <button
+              onClick={() =>
+                setModeFilter(modeFilter === 'PAPER_SLIPS' ? '' : 'PAPER_SLIPS')
+              }
+              className={`rounded-full px-3.5 py-1 text-xs font-semibold transition ${
+                modeFilter === 'PAPER_SLIPS'
+                  ? 'bg-amber-600 text-white'
+                  : 'border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+              }`}
+            >
+              Paper Slips ({paperSlipsCount})
+            </button>
+          </div>
+
+          {selectedIds.size > 0 && (
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-blue-700">
+                {selectedIds.size} selected
+              </span>
+              <button
+                type="button"
+                onClick={exportSelectedCsv}
+                className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+              >
+                Batch Export CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedIds(new Set())}
+                className="text-xs font-medium text-slate-500 hover:text-slate-800"
+              >
+                Clear
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search order #, vendor, item, note..."
-            className="border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-700 focus:outline-none"
-          />
+          <div className="relative">
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search order #, vendor, item, note..."
+              className="w-full rounded-lg border border-slate-200 bg-slate-50/60 py-2 pl-9 pr-3 text-sm transition focus:border-blue-500 focus:bg-white focus:outline-none"
+            />
+          </div>
           <select
             value={vendorFilter}
             onChange={(e) => setVendorFilter(e.target.value)}
-            className="border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-700 focus:outline-none"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-blue-500 focus:outline-none"
           >
             <option value="">All Vendors (A-Z)</option>
             {sortedVendors.map((v) => (
@@ -403,7 +492,7 @@ export function OrdersPanel({
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-700 focus:outline-none"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-blue-500 focus:outline-none"
           >
             <option value="">All Statuses</option>
             <option value="ORDERED">Ordered</option>
@@ -414,107 +503,149 @@ export function OrdersPanel({
         </div>
       </div>
 
-      {/* Clickable Order Cards */}
-      <div className="space-y-3">
-        {filtered.map((order) => {
-          const overdue = isOrderOverdue(order);
-          return (
-            <div
-              key={order.id}
-              onClick={() => onSelectOrder(order.id)}
-              className="vt-card-hover cursor-pointer p-4"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-bold text-slate-900">
-                      {order.vendor.name}
-                    </span>
-                    <span className="text-xs text-slate-500">
-                      {order.orderNumber} · Ordered {order.orderDate.slice(0, 10)}
-                    </span>
-                    {order.expectedDate && (
-                      <span className="inline-flex items-center gap-1 text-xs text-slate-500">
-                        <Clock className="h-3 w-3" /> Due {order.expectedDate.slice(0, 10)}
-                      </span>
-                    )}
-                    {statusBadge(order.status)}
-                    {overdue && (
-                      <span className="border border-red-300 bg-red-50 px-2 py-0.5 text-[10px] font-bold uppercase text-red-700">
-                        Overdue
-                      </span>
-                    )}
-                  </div>
-                  {order.notes && (
-                    <p className="mt-1 text-sm text-slate-600">{order.notes}</p>
-                  )}
-                </div>
-
-                <span className="inline-flex items-center gap-1 text-xs font-bold uppercase text-indigo-700">
-                  {order.status !== 'RECEIVED' && order.status !== 'CANCELLED'
-                    ? 'Open / Receive'
-                    : 'Open Details'}{' '}
-                  <ChevronRight className="h-4 w-4" />
-                </span>
-              </div>
-
-              {order.items.length > 0 && (
-                <div className="mt-3 overflow-x-auto border border-slate-200 bg-slate-50 p-2">
-                  <table className="w-full text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-200 text-left font-bold uppercase text-slate-500">
-                        <th className="py-1.5 pr-3">Product</th>
-                        <th className="py-1.5 pr-3">Ordered</th>
-                        <th className="py-1.5 pr-3">Received</th>
-                        <th className="py-1.5">Est. Price</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {order.items.map((item) => (
-                        <tr key={item.id}>
-                          <td className="py-1.5 pr-3 font-medium text-slate-800">
-                            {item.product.name}
-                          </td>
-                          <td className="py-1.5 pr-3">
-                            {Number(item.orderedQty)} {item.unit}
-                          </td>
-                          <td className="py-1.5 pr-3 font-bold text-emerald-700">
-                            {Number(item.receivedQty)} {item.unit}
-                          </td>
-                          <td className="py-1.5">
-                            {item.expectedPrice ? `₹${item.expectedPrice}` : '-'}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              {order.attachments.length > 0 && (
-                <div
-                  className="mt-2 flex flex-wrap gap-1.5"
-                  onClick={(e) => e.stopPropagation()}
+      {/* OrderTime-style Scannable Data Table */}
+      <div className="vt-card overflow-x-auto">
+        <table className="min-w-full divide-y divide-slate-100 text-sm">
+          <thead className="bg-slate-50/90 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            <tr>
+              <th className="w-10 px-4 py-3">
+                <input
+                  type="checkbox"
+                  checked={filtered.length > 0 && filtered.every((o) => selectedIds.has(o.id))}
+                  onChange={toggleSelectAll}
+                  aria-label="Select all orders"
+                  className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                />
+              </th>
+              <th className="px-4 py-3">Order #</th>
+              <th className="px-4 py-3">Vendor</th>
+              <th className="px-4 py-3">Items / Slip Note</th>
+              <th className="px-4 py-3">Date</th>
+              <th className="px-4 py-3">Due Date</th>
+              <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 bg-white">
+            {filtered.map((order) => {
+              const overdue = isOrderOverdue(order);
+              const isSelected = selectedIds.has(order.id);
+              return (
+                <tr
+                  key={order.id}
+                  onClick={() => onSelectOrder(order.id)}
+                  className={`cursor-pointer transition ${
+                    isSelected
+                      ? 'bg-blue-50/35 ring-1 ring-inset ring-blue-500'
+                      : 'hover:bg-slate-50/80'
+                  }`}
                 >
-                  {order.attachments.map((att) => (
-                    <button
-                      key={att.id}
-                      onClick={() => onPreviewAttachment(att)}
-                      className="inline-flex items-center gap-1 border border-slate-300 bg-slate-100 px-2.5 py-1 text-xs text-indigo-700 hover:bg-indigo-50"
-                    >
-                      <Paperclip className="h-3.5 w-3.5" /> {att.originalName}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          );
-        })}
-        {filtered.length === 0 && (
-          <div className="vt-card py-10 text-center text-sm text-slate-500">
-            No orders found.
-          </div>
-        )}
+                  <td
+                    className="px-4 py-3.5"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => toggleSelect(order.id)}
+                      aria-label={`Select order ${order.orderNumber}`}
+                      className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    />
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3.5 font-semibold text-slate-800">
+                    {order.orderNumber}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3.5 font-semibold text-slate-900">
+                    {order.vendor.name}
+                  </td>
+                  <td className="max-w-xs px-4 py-3.5">
+                    {order.items.length > 0 ? (
+                      <div className="space-y-0.5">
+                        <div className="truncate font-medium text-slate-700">
+                          {order.items
+                            .map(
+                              (i) =>
+                                `${i.product.name} (${Number(i.receivedQty)}/${Number(i.orderedQty)} ${i.unit})`,
+                            )
+                            .join(', ')}
+                        </div>
+                        {order.notes && (
+                          <div className="truncate text-xs text-slate-400">
+                            {order.notes}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-xs text-slate-600">
+                        {order.notes || 'Paper photo / slip order'}
+                      </span>
+                    )}
+                    {order.attachments.length > 0 && (
+                      <div
+                        className="mt-1 flex flex-wrap gap-1"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {order.attachments.map((att) => (
+                          <button
+                            key={att.id}
+                            onClick={() => onPreviewAttachment(att)}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-blue-600 hover:bg-blue-50"
+                          >
+                            <Paperclip className="h-3 w-3" /> {att.originalName}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3.5 text-xs text-slate-600">
+                    {order.orderDate.slice(0, 10)}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3.5 text-xs">
+                    {order.expectedDate ? (
+                      <span
+                        className={`inline-flex items-center gap-1 font-medium ${
+                          overdue ? 'text-red-600' : 'text-slate-600'
+                        }`}
+                      >
+                        <Clock className="h-3 w-3" />
+                        {order.expectedDate.slice(0, 10)}
+                      </span>
+                    ) : (
+                      <span className="text-slate-400">—</span>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {statusBadge(order.status)}
+                      {overdue && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700">
+                          <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
+                          Overdue
+                        </span>
+                      )}
+                    </div>
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3.5 text-right">
+                    <span className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-blue-600 hover:bg-blue-50">
+                      {order.status !== 'RECEIVED' && order.status !== 'CANCELLED'
+                        ? 'Receive'
+                        : 'View'}
+                      <MoreHorizontal className="h-4 w-4 text-slate-400" />
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
+            {filtered.length === 0 && (
+              <tr>
+                <td colSpan={8} className="py-10 text-center text-sm text-slate-500">
+                  No orders found.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
       </div>
 
       {/* Create Order Modal */}

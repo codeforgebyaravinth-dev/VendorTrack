@@ -105,4 +105,57 @@ describe('AttachmentsService', () => {
     expect(clientMock.removeObject).toHaveBeenCalled();
     expect(removed).toEqual({ deleted: true, id: 'att-1' });
   });
+
+  it('stores, streams, and deletes attachments cleanly on local disk when STORAGE_DRIVER=local', async () => {
+    const os = await import('os');
+    const path = await import('path');
+    const fs = await import('fs');
+    const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'vt-local-'));
+
+    try {
+      const localConfig = {
+        get: jest.fn((key: string, def: string) => {
+          if (key === 'STORAGE_DRIVER') return 'local';
+          if (key === 'LOCAL_STORAGE_DIR') return tmpDir;
+          return def;
+        }),
+      } as unknown as ConfigService;
+
+      const localService = new AttachmentsService(localConfig, prisma as never, realtime as never);
+      await localService.onModuleInit();
+
+      prisma.attachment.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+        id: 'att-local-1',
+        ...data,
+      }));
+
+      const uploaded = await localService.upload({
+        file: {
+          originalname: 'paper-bill.png',
+          mimetype: 'image/png',
+          size: 5,
+          buffer: Buffer.from('HELLO'),
+        } as Express.Multer.File,
+        uploadedById: 'u1',
+        purchaseId: 'p1',
+      });
+
+      expect(uploaded.bucket).toBe('local');
+      prisma.attachment.findFirst.mockResolvedValue(uploaded);
+
+      const signed = await localService.getSignedUrl('att-local-1');
+      expect(signed.url).toBe('/api/v1/attachments/att-local-1/file');
+
+      const { stream } = await localService.getFileStream('att-local-1');
+      const chunks: Buffer[] = [];
+      for await (const ch of stream) chunks.push(Buffer.from(ch));
+      expect(Buffer.concat(chunks).toString('utf8')).toBe('HELLO');
+
+      prisma.attachment.delete.mockResolvedValue({});
+      await localService.remove('att-local-1');
+      await expect(localService.getRawObjectStream(uploaded.objectKey)).rejects.toThrow(NotFoundException);
+    } finally {
+      await fs.promises.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

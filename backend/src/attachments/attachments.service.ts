@@ -6,6 +6,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import * as fs from 'fs';
 import * as Minio from 'minio';
 import { randomUUID } from 'crypto';
 import * as path from 'path';
@@ -24,7 +25,9 @@ export interface UploadAttachmentInput {
 @Injectable()
 export class AttachmentsService implements OnModuleInit {
   private readonly logger = new Logger(AttachmentsService.name);
-  private readonly client: Minio.Client;
+  private readonly driver: 'minio' | 'local';
+  private readonly localDir: string;
+  private readonly client?: Minio.Client;
   private readonly bucket: string;
 
   constructor(
@@ -32,34 +35,59 @@ export class AttachmentsService implements OnModuleInit {
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimeService,
   ) {
+    const rawDriver = this.config
+      .get<string>('STORAGE_DRIVER', 'minio')
+      .toLowerCase();
+    this.driver = rawDriver === 'local' ? 'local' : 'minio';
+    this.localDir = path.resolve(
+      this.config.get<string>('LOCAL_STORAGE_DIR', './uploads'),
+    );
     this.bucket = this.config.get<string>(
       'MINIO_BUCKET',
       'vendortrack-attachments',
     );
-    this.client = new Minio.Client({
-      endPoint: this.config.get<string>('MINIO_ENDPOINT', 'localhost'),
-      port: Number(this.config.get<string>('MINIO_PORT', '9000')),
-      useSSL: this.config.get<string>('MINIO_USE_SSL', 'false') === 'true',
-      accessKey: this.config.get<string>('MINIO_ACCESS_KEY', 'vendortrack_minio'),
-      secretKey: this.config.get<string>(
-        'MINIO_SECRET_KEY',
-        'vendortrack_minio_secret',
-      ),
-    });
+    if (this.driver === 'minio') {
+      this.client = new Minio.Client({
+        endPoint: this.config.get<string>('MINIO_ENDPOINT', 'localhost'),
+        port: Number(this.config.get<string>('MINIO_PORT', '9000')),
+        useSSL: this.config.get<string>('MINIO_USE_SSL', 'false') === 'true',
+        accessKey: this.config.get<string>(
+          'MINIO_ACCESS_KEY',
+          'vendortrack_minio',
+        ),
+        secretKey: this.config.get<string>(
+          'MINIO_SECRET_KEY',
+          'vendortrack_minio_secret',
+        ),
+      });
+    }
   }
 
   async onModuleInit() {
+    if (this.driver === 'local') {
+      await fs.promises.mkdir(this.localDir, { recursive: true });
+      this.logger.log(`Using local disk attachment storage: ${this.localDir}`);
+      return;
+    }
     try {
-      const exists = await this.client.bucketExists(this.bucket);
-      if (!exists) {
-        await this.client.makeBucket(this.bucket);
-        this.logger.log(`Created MinIO bucket: ${this.bucket}`);
-      }
+      await this.ensureBucketExists();
     } catch (err) {
       this.logger.warn(
         `Could not verify MinIO bucket on startup: ${(err as Error).message}`,
       );
     }
+  }
+
+  private resolveLocalPath(objectKey: string): string {
+    const clean = objectKey.replace(/^[/\\]+/, '');
+    const target = path.resolve(this.localDir, clean);
+    if (
+      target !== this.localDir &&
+      !target.startsWith(this.localDir + path.sep)
+    ) {
+      throw new BadRequestException('Invalid attachment storage path');
+    }
+    return target;
   }
 
   async upload(input: UploadAttachmentInput) {
@@ -94,13 +122,15 @@ export class AttachmentsService implements OnModuleInit {
         : `receipts/${receiptId}`;
     const objectKey = `${folder}/${randomUUID()}${ext}`;
 
-    await this.client.putObject(this.bucket, objectKey, file.buffer, file.size, {
-      'Content-Type': file.mimetype || 'application/octet-stream',
-    });
+    await this.uploadRawBuffer(
+      objectKey,
+      file.buffer,
+      file.mimetype || 'application/octet-stream',
+    );
 
     const attachment = await this.prisma.attachment.create({
       data: {
-        bucket: this.bucket,
+        bucket: this.driver === 'local' ? 'local' : this.bucket,
         objectKey,
         originalName: file.originalname || 'attachment',
         mimeType: file.mimetype || 'application/octet-stream',
@@ -124,7 +154,14 @@ export class AttachmentsService implements OnModuleInit {
 
   async getSignedUrl(id: string) {
     const attachment = await this.findOrThrow(id);
-    const url = await this.client.presignedGetObject(
+    if (this.driver === 'local') {
+      return {
+        id: attachment.id,
+        url: `/api/v1/attachments/${attachment.id}/file`,
+        expiresInSeconds: 3600,
+      };
+    }
+    const url = await this.client!.presignedGetObject(
       attachment.bucket,
       attachment.objectKey,
       3600,
@@ -139,10 +176,7 @@ export class AttachmentsService implements OnModuleInit {
     sizeBytes: number;
   }> {
     const attachment = await this.findOrThrow(id);
-    const stream = await this.client.getObject(
-      attachment.bucket,
-      attachment.objectKey,
-    );
+    const stream = await this.getRawObjectStream(attachment.objectKey);
     return {
       stream,
       mimeType: attachment.mimeType,
@@ -153,21 +187,19 @@ export class AttachmentsService implements OnModuleInit {
 
   async remove(id: string) {
     const attachment = await this.findOrThrow(id);
-    try {
-      await this.client.removeObject(attachment.bucket, attachment.objectKey);
-    } catch (err) {
-      this.logger.warn(
-        `Failed to delete MinIO object ${attachment.objectKey}: ${(err as Error).message}`,
-      );
-    }
+    await this.removeRawObject(attachment.objectKey);
     await this.prisma.attachment.delete({ where: { id } });
     return { deleted: true, id };
   }
 
   async ensureBucketExists(): Promise<void> {
-    const exists = await this.client.bucketExists(this.bucket);
+    if (this.driver === 'local') {
+      await fs.promises.mkdir(this.localDir, { recursive: true });
+      return;
+    }
+    const exists = await this.client!.bucketExists(this.bucket);
     if (!exists) {
-      await this.client.makeBucket(this.bucket);
+      await this.client!.makeBucket(this.bucket);
       this.logger.log(`Created MinIO bucket: ${this.bucket}`);
     }
   }
@@ -177,7 +209,13 @@ export class AttachmentsService implements OnModuleInit {
     buffer: Buffer,
     mimeType = 'application/octet-stream',
   ): Promise<void> {
-    await this.client.putObject(this.bucket, objectKey, buffer, buffer.length, {
+    if (this.driver === 'local') {
+      const target = this.resolveLocalPath(objectKey);
+      await fs.promises.mkdir(path.dirname(target), { recursive: true });
+      await fs.promises.writeFile(target, buffer);
+      return;
+    }
+    await this.client!.putObject(this.bucket, objectKey, buffer, buffer.length, {
       'Content-Type': mimeType,
     });
   }
@@ -186,18 +224,40 @@ export class AttachmentsService implements OnModuleInit {
     objectKey: string,
     file: Express.Multer.File,
   ): Promise<void> {
-    await this.client.putObject(this.bucket, objectKey, file.buffer, file.size, {
-      'Content-Type': file.mimetype || 'application/octet-stream',
-    });
+    await this.uploadRawBuffer(
+      objectKey,
+      file.buffer,
+      file.mimetype || 'application/octet-stream',
+    );
   }
 
   async getRawObjectStream(objectKey: string): Promise<Readable> {
-    return this.client.getObject(this.bucket, objectKey);
+    if (this.driver === 'local') {
+      const target = this.resolveLocalPath(objectKey);
+      if (!fs.existsSync(target)) {
+        throw new NotFoundException('Attachment file missing from local disk');
+      }
+      return fs.createReadStream(target);
+    }
+    return this.client!.getObject(this.bucket, objectKey);
   }
 
   async removeRawObject(objectKey: string): Promise<void> {
+    if (this.driver === 'local') {
+      try {
+        const target = this.resolveLocalPath(objectKey);
+        await fs.promises.unlink(target);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+          this.logger.warn(
+            `Failed to delete local file ${objectKey}: ${(err as Error).message}`,
+          );
+        }
+      }
+      return;
+    }
     try {
-      await this.client.removeObject(this.bucket, objectKey);
+      await this.client!.removeObject(this.bucket, objectKey);
     } catch (err) {
       this.logger.warn(
         `Failed to delete MinIO object ${objectKey}: ${(err as Error).message}`,
