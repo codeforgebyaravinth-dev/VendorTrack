@@ -213,30 +213,25 @@ fun VendorTrackSplashScreen(
                     border = BorderStroke(1.5.dp, Color(0xFF2DD4BF))
                 ) {}
 
-                // Elevated slate-glass crest holding the Vector brand mark
+                // Elevated high-contrast crest holding the Vector brand mark
                 Surface(
                     modifier = Modifier
-                        .size(92.dp)
+                        .size(94.dp)
                         .scale(logoScale.value)
                         .alpha(logoAlpha.value),
                     shape = RoundedCornerShape(26.dp),
-                    color = Color(0xFF172254),
+                    color = Color.White,
                     shadowElevation = 18.dp,
                     border = BorderStroke(
-                        1.dp,
-                        Brush.linearGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.28f),
-                                Color(0xFF2DD4BF).copy(alpha = 0.45f)
-                            )
-                        )
+                        1.5.dp,
+                        Color(0xFF2DD4BF).copy(alpha = 0.65f)
                     )
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Image(
                             painter = painterResource(id = R.drawable.vt_brand_mark),
                             contentDescription = "VendorTrack Logo",
-                            modifier = Modifier.size(58.dp)
+                            modifier = Modifier.size(64.dp)
                         )
                     }
                 }

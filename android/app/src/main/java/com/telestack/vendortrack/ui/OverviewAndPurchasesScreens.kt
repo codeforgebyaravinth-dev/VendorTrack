@@ -120,14 +120,14 @@ fun LoginScreen(vm: VendorTrackViewModel) {
             .verticalScroll(rememberScrollState())
             .imePadding()
     ) {
-        // Branded mobile hero banner with Lottie animation
+        // Branded mobile hero banner with high-contrast emblem + Lottie animation
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
                 .background(
                     Brush.verticalGradient(
-                        listOf(VtColors.HeroEnd, VtColors.HeroStart)
+                        listOf(VtColors.HeroStart, VtColors.HeroEnd)
                     )
                 )
                 .padding(horizontal = 24.dp, vertical = 28.dp)
@@ -136,29 +136,38 @@ fun LoginScreen(vm: VendorTrackViewModel) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(
-                        painter = painterResource(id = R.drawable.vt_brand_mark),
-                        contentDescription = null,
-                        modifier = Modifier.size(34.dp)
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        "VendorTrack",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = Color.White
-                    )
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color.White,
+                    shadowElevation = 8.dp,
+                    border = BorderStroke(1.5.dp, Color(0xFF2DD4BF).copy(alpha = 0.65f)),
+                    modifier = Modifier.size(64.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Image(
+                            painter = painterResource(id = R.drawable.vt_brand_mark),
+                            contentDescription = "VendorTrack Logo",
+                            modifier = Modifier.size(46.dp)
+                        )
+                    }
                 }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "VendorTrack",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White
+                )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "Fast Vendor Rates, Orders & Slip Book",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.8f)
+                    color = Color.White.copy(alpha = 0.84f)
                 )
                 Spacer(Modifier.height(10.dp))
                 LottieAssetView(
                     assetPath = "lottie/hero_trade.json",
-                    modifier = Modifier.size(164.dp)
+                    modifier = Modifier.size(144.dp)
                 )
             }
         }

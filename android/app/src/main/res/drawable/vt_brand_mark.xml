@@ -1,16 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="40dp"
-    android:height="40dp"
-    android:viewportWidth="40"
-    android:viewportHeight="40">
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Crisp outer ring for contrast on both light and dark surfaces -->
+    <path
+        android:fillColor="#4338CA"
+        android:pathData="M11,3h26c4.4,0 8,3.6 8,8v26c0,4.4 -3.6,8 -8,8H11c-4.4,0 -8,-3.6 -8,-8V11C3,6.6 6.6,3 11,3z" />
+    <!-- Rich upper facet -->
     <path
         android:fillColor="#3730A3"
-        android:pathData="M10,2h20c4.4,0 8,3.6 8,8v20c0,4.4 -3.6,8 -8,8H10c-4.4,0 -8,-3.6 -8,-8V10C2,5.6 5.6,2 10,2z" />
+        android:pathData="M11,22h26c4.4,0 8,3.6 8,8v7c0,4.4 -3.6,8 -8,8H11c-4.4,0 -8,-3.6 -8,-8v-7C3,25.6 6.6,22 11,22z" />
+    <!-- Bold geometric 'V' -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M10.5,12h4.4l5.1,11l5.1,-11h4.4L22.3,28h-4.6z" />
+        android:pathData="M12.5,14h5.6L24,27.2L29.9,14h5.6L26.8,34h-5.6z" />
+    <!-- High-visibility emerald sync dot -->
     <path
         android:fillColor="#2DD4BF"
-        android:pathData="M29,25.5m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0" />
+        android:pathData="M35.5,31.2m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0" />
 </vector>
