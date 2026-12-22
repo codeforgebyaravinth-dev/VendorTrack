@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -120,7 +121,7 @@ fun LoginScreen(vm: VendorTrackViewModel) {
             .verticalScroll(rememberScrollState())
             .imePadding()
     ) {
-        // Branded mobile hero banner with high-contrast emblem + Lottie animation
+        // Branded mobile hero banner (clean emblem + capability pills, no misleading loader animation)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -130,7 +131,8 @@ fun LoginScreen(vm: VendorTrackViewModel) {
                         listOf(VtColors.HeroStart, VtColors.HeroEnd)
                     )
                 )
-                .padding(horizontal = 24.dp, vertical = 28.dp)
+                .statusBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 26.dp)
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -151,7 +153,7 @@ fun LoginScreen(vm: VendorTrackViewModel) {
                         )
                     }
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(14.dp))
                 Text(
                     "VendorTrack",
                     style = MaterialTheme.typography.headlineMedium,
@@ -164,11 +166,27 @@ fun LoginScreen(vm: VendorTrackViewModel) {
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.84f)
                 )
-                Spacer(Modifier.height(10.dp))
-                LottieAssetView(
-                    assetPath = "lottie/hero_trade.json",
-                    modifier = Modifier.size(144.dp)
-                )
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf("Latest Rates", "Paper Slips", "Offline Sync").forEach { tag ->
+                        Surface(
+                            color = Color.White.copy(alpha = 0.12f),
+                            shape = CircleShape,
+                            border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.22f))
+                        ) {
+                            Text(
+                                text = tag,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
 
